@@ -1053,8 +1053,10 @@ function converterParaCompra(nome, qtd) {
   var unCompra = Math.max(1, Math.ceil(qtd / reg.emb));
   return { gastoTxt: gastoTxt, compraTxt: unCompra + ' ' + (unCompra === 1 ? reg.sing : reg.plur) };
 }
-var btnListaEl = el('btnCopiarListaCompras') || Array.from(document.querySelectorAll('button')).find(function(b){ return /lista.*compra/i.test(b.textContent); });
-if(btnListaEl) btnListaEl.onclick = function() {
+window.addEventListener('load', function() {
+  var btnListaEl = el('btnListaCompras') || el('btnCopiarListaCompras') || Array.from(document.querySelectorAll('button')).find(function(b){ return /lista.*compra/i.test(b.textContent); });
+  if(btnListaEl) btnListaEl.onclick = function() {
+
 
   var est = calcularSaldoEstoque();
   var faltantes = est.filter(function(i) { return i.min > 0 && i.saldo < i.min; });
@@ -1097,7 +1099,8 @@ if(btnListaEl) btnListaEl.onclick = function() {
   });
 
   copiarTexto(out.join('\n'), 'mRel', 'Lista organizada por setor copiada!');
-};
+};});
+
 
   el('btnMetaMinimos').onclick = function() {
   if(!confirm('Tem certeza que deseja aplicar os mínimos da meta (18 Art / 60 Trad / 50 Dog)? Isso vai substituir os valores atuais de Mínimo.')) return;
@@ -1147,6 +1150,7 @@ el('btnRest').onclick = function(){
     semBackup = 0; salvarDados(); trocarModo(modoAtual); aviso('mBkp', 'Backup restaurado!', true);
   } catch(e){ aviso('mBkp', 'Código de backup inválido.', false); }
 };
+
 
 el('data').value = hoje;
 el('motoDiaria').value = localStorage.getItem('moto_diaria_padrao') || '';
