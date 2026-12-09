@@ -1098,6 +1098,9 @@ el('btnRest').onclick = function(){
     if(d.fixosLoja) fixosLoja = d.fixosLoja;
     if(d.fixosPessoal) fixosPessoal = d.fixosPessoal;
     if(d.fichas) fichasSalvas = d.fichas;
+       if(obj.estoqueMinimo) { estoqueMinimo = obj.estoqueMinimo; salvarEstoqueMin(); }
+    if(obj.estoqueAjuste) { estoqueAjuste = obj.estoqueAjuste; salvarEstoqueAjuste(); }
+
     semBackup = 0; salvarDados(); trocarModo(modoAtual); aviso('mBkp', 'Backup restaurado!', true);
   } catch(e){ aviso('mBkp', 'Código de backup inválido.', false); }
 };
