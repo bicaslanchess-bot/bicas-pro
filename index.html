@@ -1074,7 +1074,9 @@ window.addEventListener('load', function() {
   faltantes.forEach(function(item) {
     var falta = item.min - item.saldo;
     var n = item.chave;
-    var txt = '• ' + converterParaCompra(item.nome, falta);
+        var conv = converterParaCompra(item.nome, falta);
+    var txt = '• ' + (typeof conv === 'object' ? conv.texto : conv);
+
 
     if(/coca|guaraná|fanta|sprite|pepsi|cerveja|tial|dell valle|água|mate couro|suco|refrigerante/.test(n)) {
       grupos['🥤 BEBIDAS & CERVEJAS'].push(txt);
