@@ -1007,7 +1007,7 @@ function calcularSaldoEstoque() {
 
 function converterParaCompra(nome, qtd) {
   var n = nome.toLowerCase();
-    var unItens = ['pão','ovo','hambúrguer','coca','guaraná','fanta','refrigerante','caixa','pote','abacaxi','cheddar fatia','suco','papel','saco','sacolinha','saquinho','sachê','caldo','cerveja','tial','dell valle','água','mate couro'];
+    var unItens = ['pão','ovo','hambúrguer','coca','guaraná','fanta','refrigerante','caixa','pote','abacaxi','cheddar fatia','suco','papel','saco','sacolinha','saquinho','sachê','caldo','cerveja','tial','dell valle','água','mate couro','pepsi','sprite'];
 
     var ehUn = unItens.some(function(u){ return n.indexOf(u) > -1; }) && qtd >= 1;
 
@@ -1054,14 +1054,50 @@ function converterParaCompra(nome, qtd) {
   return { gastoTxt: gastoTxt, compraTxt: unCompra + ' ' + (unCompra === 1 ? reg.sing : reg.plur) };
 }
 
-el('btnCopiarCompras').onclick = function() {
-  var faltando = calcularSaldoEstoque().filter(function(it) { return it.saldo < it.min; });
-  if(!faltando.length) return aviso('mRel', 'Estoque em dia! Nada abaixo do mínimo.', true);
-  var dataBr = hoje.split('-').reverse().join('/');
-  var linhas = ['*🛒 LISTA DE COMPRAS (ABAIXO DO MÍNIMO) — ' + dataBr + '*', ''];
-  faltando.forEach(function(it) { linhas.push('• ' + converterParaCompra(it.nome, it.falta).compraTxt); });
-  copiarTexto(linhas.join('\n'), 'mRel', faltando.length + ' item(ns) copiado(s) para comprar!');
+el('btnCopiarListaCompras').onclick = function() {
+  var est = calcularSaldoEstoque();
+  var faltantes = est.filter(function(i) { return i.min > 0 && i.saldo < i.min; });
+  if(!faltantes.length) return aviso('mRel', 'Nenhum item abaixo do mínimo!', true);
+
+  var grupos = {
+    '🥤 BEBIDAS & CERVEJAS': [],
+    '🥩 CARNES, FRIOS & LATICÍNIOS': [],
+    '🥖 PÃES & HORTIFRUTI': [],
+    '🥫 MERCEARIA & MOLHOS': [],
+    '📦 EMBALAGENS & DESCARTÁVEIS': []
+  };
+
+  faltantes.forEach(function(item) {
+    var falta = item.min - item.saldo;
+    var n = item.chave;
+    var txt = '• ' + converterParaCompra(item.nome, falta);
+
+    if(/coca|guaraná|fanta|sprite|pepsi|cerveja|tial|dell valle|água|mate couro|suco|refrigerante/.test(n)) {
+      grupos['🥤 BEBIDAS & CERVEJAS'].push(txt);
+    } else if(/bacon|hambúrguer|mussarela|presunto|salsicha|frango|requeijão|cheddar|nuggets|cream cheese|leite|batata frita/.test(n)) {
+      grupos['🥩 CARNES, FRIOS & LATICÍNIOS'].push(txt);
+    } else if(/pão|ovo|tomate|alface|alho|salsa|abacaxi/.test(n)) {
+      grupos['🥖 PÃES & HORTIFRUTI'].push(txt);
+    } else if(/caixa|papel|saco|sacolinha|saquinho|sachê|pote|bobina|copo|fita/.test(n)) {
+      grupos['📦 EMBALAGENS & DESCARTÁVEIS'].push(txt);
+    } else {
+      grupos['🥫 MERCEARIA & MOLHOS'].push(txt);
+    }
+  });
+
+  var dataBr = (el('relData').value || hoje).split('-').reverse().join('/');
+  var out = ['🛒 *LISTA DE COMPRAS (ABAIXO DO MÍNIMO) — ' + dataBr + '*'];
+
+  Object.keys(grupos).forEach(function(setor) {
+    if(grupos[setor].length > 0) {
+      out.push('', '*' + setor + '*');
+      grupos[setor].sort().forEach(function(l) { out.push(l); });
+    }
+  });
+
+  copiarTexto(out.join('\n'), 'mRel', 'Lista organizada por setor copiada!');
 };
+
   el('btnMetaMinimos').onclick = function() {
   if(!confirm('Tem certeza que deseja aplicar os mínimos da meta (18 Art / 60 Trad / 50 Dog)? Isso vai substituir os valores atuais de Mínimo.')) return;
   estoqueMinimo = {
