@@ -1053,8 +1053,9 @@ function converterParaCompra(nome, qtd) {
   var unCompra = Math.max(1, Math.ceil(qtd / reg.emb));
   return { gastoTxt: gastoTxt, compraTxt: unCompra + ' ' + (unCompra === 1 ? reg.sing : reg.plur) };
 }
+var btnListaEl = el('btnCopiarListaCompras') || Array.from(document.querySelectorAll('button')).find(function(b){ return /lista.*compra/i.test(b.textContent); });
+if(btnListaEl) btnListaEl.onclick = function() {
 
-el('btnCopiarListaCompras').onclick = function() {
   var est = calcularSaldoEstoque();
   var faltantes = est.filter(function(i) { return i.min > 0 && i.saldo < i.min; });
   if(!faltantes.length) return aviso('mRel', 'Nenhum item abaixo do mínimo!', true);
