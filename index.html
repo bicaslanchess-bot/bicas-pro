@@ -1075,7 +1075,8 @@ window.addEventListener('load', function() {
     var falta = item.min - item.saldo;
     var n = item.chave;
         var conv = converterParaCompra(item.nome, falta);
-    var txt = '• ' + (typeof conv === 'object' ? conv.texto : conv);
+    var txt = '• ' + (typeof conv === 'object' ? (conv.txt || conv.texto || conv.label || Object.values(conv)[0]) : conv);
+
 
 
     if(/coca|guaraná|fanta|sprite|pepsi|cerveja|tial|dell valle|água|mate couro|suco|refrigerante/.test(n)) {
