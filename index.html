@@ -1054,7 +1054,8 @@ function converterParaCompra(nome, qtd) {
   return { gastoTxt: gastoTxt, compraTxt: unCompra + ' ' + (unCompra === 1 ? reg.sing : reg.plur) };
 }
 window.addEventListener('load', function() {
-  var btnListaEl = el('btnListaCompras') || el('btnCopiarListaCompras') || Array.from(document.querySelectorAll('button')).find(function(b){ return /lista.*compra/i.test(b.textContent); });
+    var btnListaEl = Array.from(document.querySelectorAll('button')).find(function(b){ return /só o que falta|lista.*compra/i.test(b.textContent); });
+
   if(btnListaEl) btnListaEl.onclick = function() {
 
 
