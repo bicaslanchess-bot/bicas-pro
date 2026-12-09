@@ -1076,6 +1076,8 @@ window.addEventListener('load', function() {
     var n = item.chave;
         var conv = converterParaCompra(item.nome, falta);
     var txt = '• ' + (typeof conv === 'object' ? (conv.txt || conv.texto || conv.label || Object.values(conv)[0]) : conv);
+       var txt = '• ' + item.nome + ' — ' + (typeof conv === 'object' ? (conv.compraTxt || Object.values(conv)[1] || Object.values(conv)[0]) : conv);
+
 
 
 
