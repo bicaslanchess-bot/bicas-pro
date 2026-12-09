@@ -1007,11 +1007,15 @@ function calcularSaldoEstoque() {
 
 function converterParaCompra(nome, qtd) {
   var n = nome.toLowerCase();
-  var unItens = ['pão','ovo','hambúrguer','coca','guaraná','fanta','refrigerante','caixa','pote','abacaxi','cheddar fatia'];
+    var unItens = ['pão','ovo','hambúrguer','coca','guaraná','fanta','refrigerante','caixa','pote','abacaxi','cheddar fatia','suco','papel','saco','sacolinha','saquinho','sachê','caldo','cerveja','tial','dell valle','água','mate couro'];
+
     var ehUn = unItens.some(function(u){ return n.indexOf(u) > -1; }) && qtd >= 1;
 
   var gastoTxt = ehUn ? (Math.ceil(qtd) + ' un.') : (qtd < 1 ? (Math.round(qtd * 1000) + ' g') : (qtd.toFixed(2).replace('.', ',') + ' kg'));
-  var regras = [
+   var regras = [  
+    { chave: 'caixa hambúrguer th02', emb: 100, sing: 'fardo de Caixa Isopor TH02 (c/100)', plur: 'fardos de Caixa Isopor TH02 (c/100)' },
+    { chave: 'milho', emb: 0.17, sing: 'lata de Milho (170g)', plur: 'latas de Milho (170g)' },
+
     { chave: 'milho', emb: 0.17, sing: 'lata de Milho (170g)', plur: 'latas de Milho (170g)' },
     { chave: 'ervilha', emb: 0.17, sing: 'lata de Ervilha (170g)', plur: 'latas de Ervilha (170g)' },
    { chave: 'batata frita', emb: 1.6, sing: 'pct de Batata Frita (2kg)', plur: 'pcts de Batata Frita (2kg)' },
@@ -1039,6 +1043,8 @@ function converterParaCompra(nome, qtd) {
     { chave: 'bacon', emb: 0.55, sing: 'pct de Bacon cru (1kg)', plur: 'pcts de Bacon cru (1kg)' },
 
     { chave: 'salsicha', emb: 1.0, sing: '1kg de Salsicha', plur: 'kg de Salsicha' }
+
+
   ];
     var reg = regras.find(function(r){ return r && r.chave && n.indexOf(r.chave) > -1; });
 
