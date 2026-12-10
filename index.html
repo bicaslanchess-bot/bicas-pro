@@ -4952,5 +4952,104 @@ atualizarResumoHome();
   console.log('[Patch 19] Tela de Estoque corrigida com formatação inteligente.');
 })();
 </script>
+  <!-- ============================================================
+     PATCH 21 — Correção Cirúrgica do Custo do Cheddar Fatia
+     ============================================================ -->
+<script>
+(function(){
+  'use strict';
+  if (window.__bicasPatch21) return;
+  window.__bicasPatch21 = true;
+
+  // 1. Arrumar as fichas que já estão bugadas
+  var corrigidos = 0;
+  var valorPacoteCheddar = 14.99; // Valor que veio na nota
+  var fatiasPorPacote = 16;
+  var custoPorFatia = valorPacoteCheddar / fatiasPorPacote; // R$ 0,9368
+
+  fichasSalvas.forEach(function(f) {
+    var mudou = false;
+    var novoCustoTotal = 0;
+    
+    (f.ingredientes || []).forEach(function(ing) {
+      // Se for Cheddar Fatia e o custo estiver absurdo (maior que R$ 5), corrige
+      if (ing.nome.toLowerCase().indexOf('cheddar fatia') > -1 && ing.custoUn > 5) {
+        ing.custoUn = custoPorFatia;
+        mudou = true;
+        corrigidos++;
+      }
+      novoCustoTotal += ing.qtd * ing.custoUn;
+    });
+
+    if (mudou) {
+      f.custo = novoCustoTotal;
+    }
+  });
+
+  if (corrigidos > 0) {
+    salvarDados();
+    if (window.renderFichasSalvas) window.renderFichasSalvas();
+  }
+
+  // 2. Impedir que a Sincronização Automática bugue de novo
+  var btnSync = document.getElementById('btnSincronizarFichas');
+  if (btnSync) {
+    btnSync.onclick = function() {
+      var precos = {};
+      notasLoja.forEach(function(n) {
+        var k = n.produto.toLowerCase().trim();
+        if (n.qtd > 0) {
+          // REGRA ESPECIAL PARA O CHEDDAR FATIA
+          if (k.indexOf('cheddar fatia') > -1 || k.indexOf('cheddar fatiado') > -1) {
+            // Assume que o pacote custa X e tem 16 fatias
+            precos[k] = n.valor / 16; 
+          } else {
+            // Regra normal para os outros itens
+            if (!precos[k]) precos[k] = n.valor / n.qtd;
+          }
+        }
+      });
+
+      var atualizadas = 0;
+      fichasSalvas.forEach(function(f) {
+        var novo = 0, mudou = false;
+        (f.ingredientes || []).forEach(function(i) {
+          var k = i.nome.toLowerCase().trim();
+          
+          // Se for cheddar, aplica o preço por fatia
+          if (k.indexOf('cheddar fatia') > -1 && precos[k]) {
+            if (Math.abs(precos[k] - i.custoUn) > 0.001) { 
+              i.custoUn = precos[k]; 
+              mudou = true; 
+            }
+          } 
+          // Para os outros, aplica o preço normal
+          else if (precos[k] && Math.abs(precos[k] - i.custoUn) > 0.001) { 
+            i.custoUn = precos[k]; 
+            mudou = true; 
+          }
+          
+          novo += i.qtd * i.custoUn;
+        });
+        if (mudou) { f.custo = novo; atualizadas++; }
+      });
+
+      salvarDados(); 
+      if (window.renderFichasSalvas) window.renderFichasSalvas(); 
+      if (window.atualizarResumoHome) window.atualizarResumoHome();
+      if (window.renderAlertaCmv) window.renderAlertaCmv();
+      
+      aviso('mSync', atualizadas + ' ficha(s) corrigida(s)!', true);
+    };
+  }
+
+  // 3. Atualizar a tela de alerta
+  setTimeout(function() {
+    if (window.renderAlertaCmv) window.renderAlertaCmv();
+  }, 500);
+
+  console.log('[Patch 21] Custo do Cheddar Fatia corrigido.');
+})();
+</script>
 </body>
 </html>
