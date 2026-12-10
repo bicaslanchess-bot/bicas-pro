@@ -4654,5 +4654,205 @@ atualizarResumoHome();
   console.log('[Patch 18] Lista corrigida com regras de receita e cheddar exato.');
 })();
 </script>
+  <!-- ============================================================
+     PATCH 20 — Confirmação Manual de Novos Insumos na Importação
+     ============================================================ -->
+<script>
+(function(){
+  'use strict';
+  if (window.__bicasPatch20) return;
+  window.__bicasPatch20 = true;
+
+  // 1. Modifica a leitura da IA para NÃO criar produto automaticamente
+  var _processarTextoIA = window.processarTextoIA;
+  window.processarTextoIA = function() {
+    var linhas = el('txt').value.split('\n'); 
+    loteAtual = [];
+    var mapeados = 0, aprendidos = 0;
+
+    linhas.forEach(function(linha) {
+      var l = linha.replace(/^[\s\-\*\d\.]+/, '').trim();
+      if (l.indexOf('|') === -1) return;
+      var p = l.split('|').map(function(x){ return x.trim(); });
+      
+      if (p.length >= 4 && p[0].toUpperCase() === 'PROD') {
+        var v = parseFloat(p[3].replace(/[^\d,\.]/g, '').replace(',', '.')) || 0;
+        var q = p[4] ? (parseFloat(p[4].replace(/[^\d,\.]/g, '').replace(',', '.')) || 1) : 1;
+        if (!p[2] || !(v > 0)) return;
+
+        var r = window.resolverInsumo(p[2]);
+        
+        if (r.viaFuzzy && r.distancia <= 1) { if (window.adicionarAlias(r.nome, p[2])) aprendidos++; }
+        if (!r.criado && window.chaveInsumo(p[2]) !== window.chaveInsumo(r.nome)) mapeados++;
+
+        loteAtual.push({
+          categoria: p[1] || 'Outros', 
+          produto: r.nome, 
+          nomeOriginal: p[2], 
+          valor: v, 
+          qtd: q,
+          insumoNovo: r.criado, // AQUI ESTÁ A MÁGICA: avisa que é novo
+          vincularA: 'NOVO'     // Valor padrão
+        });
+        
+        if (p[5]) el('loc').value = p[5];
+        if (p[6] && /^\d{4}-\d{2}-\d{2}$/.test(p[6])) el('data').value = p[6];
+      }
+    });
+
+    if (loteAtual.length > 0) {
+      el('areaLote').style.display = 'block'; 
+      el('areaManual').style.display = 'none';
+      window.renderLote();
+      
+      var novosCount = loteAtual.filter(function(x){ return x.insumoNovo; }).length;
+      var msg = loteAtual.length + ' itens lidos';
+      if (novosCount > 0) msg += ' • ⚠️ ' + novosCount + ' novo(s) para revisar!';
+      else msg += ' • Tudo reconhecido!';
+      aviso('m1', msg, true);
+    } else {
+      aviso('m1', 'Formato inválido.', false);
+    }
+  };
+
+  // 2. Modifica a renderização da lista para mostrar o Select
+  window.renderLote = function() {
+    var box = el('listaLote'); 
+    box.innerHTML = ''; 
+    var soma = 0;
+    
+    loteAtual.forEach(function(item, idx) {
+      soma += item.valor;
+      var row = criar('div', 'lote-row');
+      row.style.flexDirection = 'column';
+      row.style.alignItems = 'stretch';
+      row.style.padding = '12px';
+      
+      var header = criar('div');
+      header.style.display = 'flex';
+      header.style.justifyContent = 'space-between';
+      header.style.marginBottom = '8px';
+      
+      var esq = criar('div'); 
+      esq.style.flex = '1';
+      esq.appendChild(criar('strong', '', item.produto));
+      
+      if (item.nomeOriginal && window.chaveInsumo(item.nomeOriginal) !== window.chaveInsumo(item.produto)) {
+        var tip = criar('div', 'sub-txt', '✎ Origem: "' + item.nomeOriginal + '"');
+        tip.style.color = 'var(--gold-light)'; 
+        esq.appendChild(tip);
+      }
+      
+      esq.appendChild(criar('div', 'sub-txt', item.categoria + ' • ' + fmt(item.valor / item.qtd) + '/un-kg'));
+      
+      var dir = criar('div'); 
+      dir.style.display = 'flex'; 
+      dir.style.alignItems = 'center'; 
+      dir.style.gap = '4px';
+      
+      var inpQ = document.createElement('input'); 
+      inpQ.type = 'number'; inpQ.step = '0.01'; inpQ.className = 'lote-qtd'; inpQ.value = item.qtd;
+      inpQ.onchange = function(){ var q = parseFloat(inpQ.value.replace(',', '.')); if (q > 0) { loteAtual[idx].qtd = q; window.renderLote(); } };
+      
+      var inp = document.createElement('input'); 
+      inp.type = 'number'; inp.step = '0.01'; inp.className = 'lote-val'; inp.value = item.valor.toFixed(2);
+      inp.onchange = function(){ var v = parseFloat(inp.value.replace(',', '.')); if (v > 0) { loteAtual[idx].valor = v; window.renderLote(); } };
+      
+      var bx = criar('button', 'btn btn-x', 'X');
+      bx.onclick = function(){ loteAtual.splice(idx, 1); if (loteAtual.length === 0) { el('areaLote').style.display = 'none'; el('areaManual').style.display = 'block'; } else window.renderLote(); };
+      
+      dir.appendChild(inpQ); dir.appendChild(inp); dir.appendChild(bx); 
+      header.appendChild(esq); header.appendChild(dir); 
+      row.appendChild(header);
+
+      // SE FOR UM INSUMO NOVO, MOSTRA O SELECT
+      if (item.insumoNovo) {
+        var avisoBox = criar('div');
+        avisoBox.style.background = 'var(--red-dim)';
+        avisoBox.style.border = '1px solid rgba(217,93,93,0.3)';
+        avisoBox.style.padding = '8px';
+        avisoBox.style.borderRadius = '8px';
+        avisoBox.innerHTML = '<div style="font-size:0.75rem;color:#e58a8a;font-weight:600;margin-bottom:4px;">⚠️ Insumo não encontrado. O que deseja fazer?</div>';
+        
+        var sel = document.createElement('select');
+        sel.style.cssText = 'margin:0; padding:8px; font-size:0.8rem; width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px;';
+        sel.innerHTML = '<option value="NOVO">➕ Criar novo insumo no catálogo</option>';
+        
+        // Agrupa os existentes para facilitar a busca
+        Object.keys(window.insumosCat).sort(function(a,b){ return window.insumosCat[a].nome.localeCompare(window.insumosCat[b].nome); }).forEach(function(k) {
+          sel.innerHTML += '<option value="' + k + '">🔗 Vincular a: ' + window.insumosCat[k].nome + '</option>';
+        });
+        
+        sel.value = item.vincularA || 'NOVO';
+        sel.onchange = function() {
+          loteAtual[idx].vincularA = sel.value;
+          if (sel.value !== 'NOVO') {
+            loteAtual[idx].produto = window.insumosCat[sel.value].nome; // Mostra o nome novo no título
+          } else {
+            loteAtual[idx].produto = item.nomeOriginal;
+          }
+          window.renderLote();
+        };
+        
+        avisoBox.appendChild(sel);
+        row.appendChild(avisoBox);
+      }
+
+      box.appendChild(row);
+    });
+    
+    var td = criar('div', '', 'Total: ' + fmt(soma));
+    td.style.textAlign = 'right'; td.style.marginTop = '6px'; td.style.color = 'var(--gold-light)'; td.style.fontWeight = '700';
+    box.appendChild(td);
+  };
+
+  // 3. Modifica o botão Salvar para aprender os aliases escolhidos
+  var _btnSaveLote = document.getElementById('btnSaveLote');
+  _btnSaveLote.onclick = function() {
+    var arr = modoAtual === 'loja' ? notasLoja : notasPessoal;
+    var d = el('data').value || hoje, l = el('loc').value.trim();
+    var adicionados = [];
+
+    // Processa os vínculos e aliases antes de salvar
+    loteAtual.forEach(function(it) {
+      if (it.insumoNovo) {
+        if (it.vincularA && it.vincularA !== 'NOVO') {
+          // Usuário escolheu vincular a um existente
+          var canonicalName = window.insumosCat[it.vincularA].nome;
+          window.adicionarAlias(canonicalName, it.nomeOriginal);
+          it.produto = canonicalName;
+        } else {
+          // Usuário escolheu criar novo
+          window.registrarInsumo(it.nomeOriginal, it.categoria);
+          it.produto = it.nomeOriginal;
+        }
+      }
+    });
+
+    loteAtual.forEach(function(it) {
+      var itemSalvo = {id: Date.now() + Math.random(), data: d, local: l, categoria: it.categoria, produto: it.produto, valor: it.valor, qtd: it.qtd};
+      arr.unshift(itemSalvo); adicionados.push(itemSalvo.id);
+    });
+    
+    semBackup += loteAtual.length; 
+    salvarDados(); 
+    loteAtual = [];
+    
+    el('areaLote').style.display = 'none'; 
+    el('areaManual').style.display = 'block'; 
+    el('txt').value = '';
+    
+    render();
+    mostrarToast(adicionados.length + ' item(ns) salvo(s)!', function() {
+      if (modoAtual === 'loja') notasLoja = notasLoja.filter(function(x){ return adicionados.indexOf(x.id) === -1; });
+      else notasPessoal = notasPessoal.filter(function(x){ return adicionados.indexOf(x.id) === -1; });
+      semBackup = Math.max(0, semBackup - adicionados.length);
+      salvarDados(); render();
+    });
+  };
+
+  console.log('[Patch 20] Pergunta de confirmação de novos insumos ativada.');
+})();
+</script>
 </body>
 </html>
