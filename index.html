@@ -3996,5 +3996,171 @@ atualizarResumoHome();
   console.log('[Patch 12] Lista de compras organizada por categoria restaurada.');
 })();
 </script>
+  <!-- ============================================================
+     PATCH 13 — Lista de Compras Inteligente (Categorias + Embalagens)
+     ============================================================ -->
+<script>
+(function(){
+  'use strict';
+  if (window.__bicasPatch13) return;
+  window.__bicasPatch13 = true;
+
+  // 1. DICIONÁRIO DE EMBALAGENS REAIS DO MERCADO
+  // Formato: { match: regex do nome, unid: quantidade por embalagem, label: texto que aparece }
+  var DICIONARIO = [
+    { match: /milho|ervilha/i, unid: 0.17, label: 'lata(s) (170g)' },
+    { match: /molho de tomate/i, unid: 0.34, label: 'sachê(s) (340g)' },
+    { match: /pão de hambúrguer|pão brioche|pão de hot dog/i, unid: 12, label: 'pacote(s) (12 un)' },
+    { match: /hambúrguer/i, unid: 36, label: 'caixa(s) (36 un)' },
+    { match: /ovo de codorna/i, unid: 30, label: 'pote(s) (30 un)' },
+    { match: /ovo/i, unid: 30, label: 'cartela(s) (30 un)' },
+    { match: /cheddar fatia|mussarela|presunto/i, unid: 10, label: 'pacote(s) (10 un)' },
+    { match: /sachê|sache|ketchup|maionese/i, unid: 50, label: 'pacote(s) (50 un)' },
+    { match: /coca-cola lata|fanta lata|sprite lata|pepsi lata|guaraná lata/i, unid: 12, label: 'fardo(s) (12 un)' },
+    { match: /bacon|frango desfiado|mussarela|presunto|cheddar|requeijão|cream cheese|carne|batata/i, unid: 1, label: 'kg' }
+  ];
+
+  // 2. DESCOBRIR A CATEGORIA REAL DO PRODUTO
+  function obterCategoria(nome) {
+    // Tenta achar nas notas de compras salvas qual foi a última categoria usada
+    for (var i = 0; i < notasLoja.length; i++) {
+      if (notasLoja[i].produto.toLowerCase() === nome.toLowerCase()) {
+        var c = notasLoja[i].categoria || 'Outros';
+        if (c === 'Carnes / Frios') return 'CARNES, FRIOS & LATICÍNIOS';
+        if (c === 'Pães' || c === 'Hortifruti') return 'PÃES & HORTIFRUTI';
+        if (c === 'Molhos / Temperos') return 'MERCEARIA & MOLHOS';
+        if (c === 'Bebidas') return 'BEBIDAS & CERVEJAS';
+        if (c === 'Embalagens' || c === 'Descartáveis') return 'EMBALAGENS & DESCARTÁVEIS';
+        return c.toUpperCase();
+      }
+    }
+    // Se não achar nas notas, tenta no catálogo de insumos
+    if (window.insumosCat) {
+      var chave = window.chaveInsumo ? window.chaveInsumo(nome) : nome.toLowerCase();
+      if (window.insumosCat[chave] && window.insumosCat[chave].categoria) {
+         var c2 = window.insumosCat[chave].categoria;
+         if (c2 === 'Carnes / Frios') return 'CARNES, FRIOS & LATICÍNIOS';
+         if (c2 === 'Pães' || c2 === 'Hortifruti') return 'PÃES & HORTIFRUTI';
+         if (c2 === 'Molhos / Temperos') return 'MERCEARIA & MOLHOS';
+         if (c2 === 'Bebidas') return 'BEBIDAS & CERVEJAS';
+         if (c2 === 'Embalagens' || c2 === 'Descartáveis') return 'EMBALAGENS & DESCARTÁVEIS';
+         return c2.toUpperCase();
+      }
+    }
+    return 'OUTROS';
+  }
+
+  // 3. CONVERTER A FALTA EM EMBALAGEM DE COMPRA
+  function calcularEmbalagem(nome, falta) {
+    for (var i = 0; i < DICIONARIO.length; i++) {
+      if (DICIONARIO[i].match.test(nome)) {
+        var item = DICIONARIO[i];
+        
+        // Arredonda para cima a quantidade de embalagens (ex: se falta 0.8kg de bacon, compra 1)
+        var qtdEmbalagens = Math.ceil(falta / item.unid);
+        
+        if (qtdEmbalagens === 0) qtdEmbalagens = 1;
+
+        // Se a embalagem é de 1kg (bacon, carne), mostra o peso real com 2 casas decimais
+        if (item.label === 'kg') {
+          var peso = falta.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+          return peso + ' kg';
+        }
+        
+        // Senão, mostra a quantidade de pacotes/caixas + o detalhe
+        return qtdEmbalagens + ' ' + item.label;
+      }
+    }
+    // Se não achou no dicionário, joga o número cru
+    return falta.toLocaleString('pt-BR', {maximumFractionDigits: 2}) + ' un';
+  }
+
+  // 4. GERAR A LISTA COMPLETA
+  function gerarListaCompras() {
+    var est = calcularSaldoEstoque();
+    var falta = est.filter(function(i){ return i.min > 0 && i.saldo < i.min; });
+    
+    if (!falta.length) return '✅ Nada para comprar! Estoque em dia.';
+
+    var agrupado = {};
+    
+    falta.forEach(function(it) {
+      var cat = obterCategoria(it.nome);
+      if (!agrupado[cat]) agrupado[cat] = [];
+      
+      var qtdTxt = calcularEmbalagem(it.nome, it.falta);
+      
+      agrupado[cat].push({
+        nome: it.nome,
+        qtd: qtdTxt
+      });
+    });
+
+    var dataHoje = new Date().toLocaleDateString('pt-BR');
+    var linhas = ['🛒 *LISTA DE COMPRAS — ' + dataHoje + '*', ''];
+
+    // Ordem dos corredores do mercado
+    var ordemCats = [
+      'BEBIDAS & CERVEJAS',
+      'CARNES, FRIOS & LATICÍNIOS',
+      'PÃES & HORTIFRUTI',
+      'MERCEARIA & MOLHOS',
+      'EMBALAGENS & DESCARTÁVEIS',
+      'OUTROS'
+    ];
+    
+    var emojis = {
+      'BEBIDAS & CERVEJAS': '🥤',
+      'CARNES, FRIOS & LATICÍNIOS': '🥩',
+      'PÃES & HORTIFRUTI': '🥖',
+      'MERCEARIA & MOLHOS': '🍅',
+      'EMBALAGENS & DESCARTÁVEIS': '📦',
+      'OUTROS': '📌'
+    };
+
+    var catsKeys = Object.keys(agrupado).sort(function(a, b) {
+      var ia = ordemCats.indexOf(a); var ib = ordemCats.indexOf(b);
+      if (ia === -1) ia = 99; if (ib === -1) ib = 99;
+      return ia - ib;
+    });
+
+    catsKeys.forEach(function(cat) {
+      linhas.push((emojis[cat] || '📌') + ' *' + cat + '*');
+      
+      // Ordena itens em ordem alfabética dentro da categoria
+      agrupado[cat].sort(function(a, b){ return a.nome.localeCompare(b.nome); });
+      
+      agrupado[cat].forEach(function(item) {
+        // Deixa a primeira letra maiúscula e o resto minúsculo pra ficar bonito
+        var nomeBonito = item.nome.charAt(0).toUpperCase() + item.nome.slice(1).toLowerCase();
+        linhas.push('• ' + item.qtd + ' — ' + nomeBonito);
+      });
+      linhas.push(''); // Pula linha entre categorias
+    });
+
+    return linhas.join('\n').trim();
+  }
+
+  // 5. RE-LIGAR OS BOTÕES
+  setTimeout(function() {
+    var btnCopiar = document.getElementById('btnCopiarCompras');
+    var btnWhats = document.getElementById('btnEnviarWhatsCompras');
+
+    if (btnCopiar) {
+      btnCopiar.onclick = function() {
+        if (window.copiarTexto) copiarTexto(gerarListaCompras(), 'mEst', 'Lista copiada!');
+      };
+    }
+
+    if (btnWhats) {
+      btnWhats.onclick = function() {
+        window.open('https://wa.me/?text=' + encodeURIComponent(gerarListaCompras()), '_blank');
+      };
+    }
+  }, 500);
+
+  console.log('[Patch 13] Lista inteligente ativa.');
+})();
+</script>
 </body>
 </html>
