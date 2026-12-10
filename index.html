@@ -4503,5 +4503,156 @@ atualizarResumoHome();
   console.log('[Patch 17] Inteligência de Cheddar Duplo e Frios em Barra ativada.');
 })();
 </script>
+  <!-- ============================================================
+     PATCH 18 — Correção Matemática do Cheddar, Categorias e Receitas
+     ============================================================ -->
+<script>
+(function(){
+  'use strict';
+  if (window.__bicasPatch18) return;
+  window.__bicasPatch18 = true;
+
+  function calcularEmbalagemReal(nome, falta) {
+    var n = String(nome).toLowerCase();
+
+    // --- 1. CHEDDAR FATIADO ---
+    // O estoque conta em FATIAS. 1 pacote = 16 fatias.
+    if (n.match(/cheddar.*fatia|cheddar.*fatiado|fatiado/i) && !n.match(/cremoso/i)) {
+      var pacotes = Math.ceil(falta / 16);
+      if (pacotes === 0 && falta > 0) pacotes = 1;
+      return pacotes + ' pacote(s) (16 fatias)';
+    }
+
+    // --- 2. CHEDDAR CREMOSO ---
+    if (n.match(/cheddar.*cremoso|cremoso/i)) {
+      var potes = Math.ceil(falta / 1.8);
+      if (potes === 0 && falta > 0) potes = 1;
+      return potes + ' pote(s) (1.8kg)';
+    }
+
+    // --- 3. MUSSARELA E PRESUNTO (Barras) ---
+    if (n.match(/mussarela|presunto/i)) {
+      var pesoFrio = falta.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+      return pesoFrio + ' kg (barra)';
+    }
+
+    // --- 4. OUTROS ITENS ---
+    if (n.match(/brioche/i)) return Math.ceil(falta / 6) + ' pacote(s) (6 un)';
+    if (n.match(/pão|pao/i)) return Math.ceil(falta / 10) + ' pacote(s) (10 un)';
+    if (n.match(/picanha/i)) return Math.ceil(falta / 36) + ' caixa(s) (36 un)';
+    if (n.match(/hambúrguer|hamburguer/i)) return Math.ceil(falta / 10) + ' pacote(s) (10 un)';
+    if (n.match(/bacon/i)) return Math.ceil(falta / 1) + ' pacote(s) (1kg)';
+    if (n.match(/batata/i)) return Math.ceil(falta / 0.4) + ' pacote(s) (400g)';
+    if (n.match(/maionese|ketchup/i)) return Math.ceil(falta / 144) + ' caixa(s) (144 sachês)';
+    if (n.match(/milho|ervilha/i)) return Math.ceil(falta / 0.17) + ' sachê(s) (170g)';
+    if (n.match(/óleo|oleo/i)) return Math.ceil(falta / 0.9) + ' garrafa(s) (900ml)';
+    if (n.match(/leite/i)) return Math.ceil(falta / 1) + ' caixa(s) (1L)';
+    if (n.match(/ovo de codorna/i)) return Math.ceil(falta / 30) + ' pote(s) (30 un)';
+    if (n.match(/ovo/i)) return Math.ceil(falta / 30) + ' cartela(s) (30 un)';
+    if (n.match(/lata|350ml|250ml/i)) return Math.ceil(falta) + ' lata(s)';
+    if (n.match(/600ml|1l|2l|litro|garrafa/i)) return Math.ceil(falta) + ' garrafa(s)';
+
+    if (n.match(/tomate|alface|cebola|frango/i)) {
+       return falta.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' kg';
+    }
+
+    return Math.ceil(falta) + ' un';
+  }
+
+  window.gerarListaComprasFinal = function() {
+    var est = calcularSaldoEstoque();
+    var falta = est.filter(function(i){ return i.min > 0 && i.saldo < i.min; });
+    
+    if (!falta.length) return '✅ Nada para comprar! Estoque em dia.';
+
+    var agrupado = {};
+    
+    falta.forEach(function(it) {
+      var n = it.nome.toLowerCase();
+      
+      // IGNORA MOLHOS CASEIROS E RECEITAS (Não se compra, se faz)
+      if (n.indexOf('molho caseiro') > -1 || n.indexOf('receita') > -1 || n.indexOf('consumo') > -1) {
+        return; 
+      }
+
+      var cat = 'OUTROS';
+      
+      // Classificação à prova de falhas (Regex direto no nome)
+      if (n.match(/coca|fanta|pepsi|sprite|guaran|mate|cerveja|brahma|kaiser|agua|água|suco|refri|tial|dell valle/i)) cat = 'BEBIDAS & CERVEJAS';
+      else if (n.match(/hamburguer|hambúrguer|bacon|frango|mussarela|presunto|cheddar|requeijao|requeijão|salsicha|carne|nuggets|picanha/i)) cat = 'CARNES, FRIOS & LATICÍNIOS';
+      else if (n.match(/pao|pão|brioche|tomate|alface|cebola|batata|ovo|cenoura|salsa/i)) cat = 'PÃES & HORTIFRUTI';
+      else if (n.match(/molho|milho|ervilha|azeitona|ketchup|maionese|sache|sachê|leite|oleo|óleo|sal|açucar|acucar|fumaca|fumaça|paprica|páprica|caldo/i)) cat = 'MERCEARIA & MOLHOS';
+      else if (n.match(/caixa|saco|sacola|pote|papel|guardanapo|kraft/i)) cat = 'EMBALAGENS & DESCARTÁVEIS';
+
+      if (!agrupado[cat]) agrupado[cat] = [];
+      
+      var qtdTxt = calcularEmbalagemReal(it.nome, it.falta);
+      
+      agrupado[cat].push({ nome: it.nome, qtd: qtdTxt });
+    });
+
+    var dataHoje = new Date().toLocaleDateString('pt-BR');
+    var linhas = ['🛒 *LISTA DE COMPRAS — ' + dataHoje + '*', ''];
+
+    var ordemCats = [
+      'BEBIDAS & CERVEJAS',
+      'CARNES, FRIOS & LATICÍNIOS',
+      'PÃES & HORTIFRUTI',
+      'MERCEARIA & MOLHOS',
+      'EMBALAGENS & DESCARTÁVEIS',
+      'OUTROS'
+    ];
+    
+    var emojis = {
+      'BEBIDAS & CERVEJAS': '🥤',
+      'CARNES, FRIOS & LATICÍNIOS': '🥩',
+      'PÃES & HORTIFRUTI': '🥖',
+      'MERCEARIA & MOLHOS': '🍅',
+      'EMBALAGENS & DESCARTÁVEIS': '📦',
+      'OUTROS': '📌'
+    };
+
+    var catsKeys = Object.keys(agrupado).sort(function(a, b) {
+      var ia = ordemCats.indexOf(a); var ib = ordemCats.indexOf(b);
+      if (ia === -1) ia = 99; if (ib === -1) ib = 99;
+      return ia - ib;
+    });
+
+    catsKeys.forEach(function(cat) {
+      if (agrupado[cat].length === 0) return; // Se a categoria ficou vazia após ignorar receitas, não mostra
+      
+      linhas.push((emojis[cat] || '📌') + ' *' + cat + '*');
+      agrupado[cat].sort(function(a, b){ return a.nome.localeCompare(b.nome); });
+      
+      agrupado[cat].forEach(function(item) {
+        var nomeBonito = item.nome.charAt(0).toUpperCase() + item.nome.slice(1).toLowerCase();
+        linhas.push('• ' + item.qtd + ' — ' + nomeBonito);
+      });
+      linhas.push(''); 
+    });
+
+    return linhas.join('\n').trim();
+  };
+
+  setTimeout(function() {
+    var btnCopiar = document.getElementById('btnCopiarCompras');
+    var btnWhats = document.getElementById('btnEnviarWhatsCompras');
+
+    if (btnCopiar) {
+      btnCopiar.onclick = function() {
+        if (window.copiarTexto) window.copiarTexto(window.gerarListaComprasFinal(), 'mEst', 'Lista copiada!');
+      };
+    }
+
+    if (btnWhats) {
+      btnWhats.onclick = function() {
+        window.open('https://wa.me/?text=' + encodeURIComponent(window.gerarListaComprasFinal()), '_blank');
+      };
+    }
+  }, 800);
+
+  console.log('[Patch 18] Lista corrigida com regras de receita e cheddar exato.');
+})();
+</script>
 </body>
 </html>
