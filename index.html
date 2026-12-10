@@ -4339,5 +4339,169 @@ atualizarResumoHome();
   console.log('[Patch 14] Lista de compras super inteligente ativa.');
 })();
 </script>
+  <!-- ============================================================
+     PATCH 17 — Inteligência Real: Cheddar Fatiado vs Cremoso + Frios em Barra
+     ============================================================ -->
+<script>
+(function(){
+  'use strict';
+  if (window.__bicasPatch17) return;
+  window.__bicasPatch17 = true;
+
+  // Função de conversão super específica
+  function calcularEmbalagemReal(nome, falta) {
+    var n = String(nome).toLowerCase();
+
+    // 1. CHEDDAR FATIADO (Artesanal)
+    if (n.match(/cheddar.*fatia|cheddar.*fatiado|fatiado/i) && !n.match(/cremoso/i)) {
+      var qtdPacotes = Math.ceil(falta / 0.3);
+      if (qtdPacotes === 0 && falta > 0) qtdPacotes = 1;
+      return qtdPacotes + ' pacote(s) (16 fatias / 300g)';
+    }
+
+    // 2. CHEDDAR CREMOSO (Hot dog, Combos, Batatas)
+    if (n.match(/cheddar.*cremoso|cremoso/i)) {
+      var qtdPotes = Math.ceil(falta / 1.8);
+      if (qtdPotes === 0 && falta > 0) qtdPotes = 1;
+      return qtdPotes + ' pote(s) (1.8kg)';
+    }
+
+    // 3. MUSSARELA E PRESUNTO (Barras)
+    if (n.match(/mussarela|presunto/i)) {
+      var pesoFrio = falta.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+      return pesoFrio + ' kg (barra)';
+    }
+
+    // 4. OUTROS ITENS DA CASA DO FAST FOOD
+    if (n.match(/brioche/i)) return Math.ceil(falta / 6) + ' pacote(s) (6 un)';
+    if (n.match(/pão liso|pão de hambúrguer|pão de hot dog/i)) return Math.ceil(falta / 10) + ' pacote(s) (10 un)';
+    if (n.match(/picanha/i)) return Math.ceil(falta / 36) + ' caixa(s) (36 un)';
+    if (n.match(/hambúrguer/i)) return Math.ceil(falta / 10) + ' pacote(s) (10 un)';
+    if (n.match(/bacon/i)) return Math.ceil(falta / 1) + ' pacote(s) (1kg)';
+    if (n.match(/batata/i)) return Math.ceil(falta / 0.4) + ' pacote(s) (400g)';
+
+    // 5. SUPERMERCADO
+    if (n.match(/maionese|ketchup/i)) return Math.ceil(falta / 144) + ' caixa(s) (144 sachês)';
+    if (n.match(/milho|ervilha/i)) return Math.ceil(falta / 0.17) + ' sachê(s) (170g)';
+    if (n.match(/óleo/i)) return Math.ceil(falta / 0.9) + ' garrafa(s) (900ml)';
+    if (n.match(/leite/i)) return Math.ceil(falta / 1) + ' caixa(s) (1L)';
+    
+    // 6. OVOS
+    if (n.match(/ovo de codorna/i)) return Math.ceil(falta / 30) + ' pote(s) (30 un)';
+    if (n.match(/ovo/i)) return Math.ceil(falta / 30) + ' cartela(s) (30 un)';
+
+    // 7. BEBIDAS
+    if (n.match(/lata|350ml|250ml/i)) return Math.ceil(falta) + ' lata(s)';
+    if (n.match(/600ml|1l|2l|litro|garrafa/i)) return Math.ceil(falta) + ' garrafa(s)';
+
+    // Fallback para itens que não se encaixam acima
+    if (n.match(/tomate|alface|cebola|frango/i)) {
+       return falta.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' kg';
+    }
+
+    return Math.ceil(falta) + ' un';
+  }
+
+  // Re-criar a função geradora da lista inteira
+  window.gerarListaComprasFinal = function() {
+    var est = calcularSaldoEstoque();
+    var falta = est.filter(function(i){ return i.min > 0 && i.saldo < i.min; });
+    
+    if (!falta.length) return '✅ Nada para comprar! Estoque em dia.';
+
+    var agrupado = {};
+    
+    falta.forEach(function(it) {
+      var cat = 'OUTROS';
+      var chave = window.chaveInsumo ? window.chaveInsumo(it.nome) : it.nome.toLowerCase();
+      
+      // Define a categoria
+      if (window.insumosCat && window.insumosCat[chave] && window.insumosCat[chave].categoria && window.insumosCat[chave].categoria !== 'Outros') {
+        var c = window.insumosCat[chave].categoria;
+        if (c === 'Carnes / Frios') cat = 'CARNES, FRIOS & LATICÍNIOS';
+        else if (c === 'Pães' || c === 'Hortifruti') cat = 'PÃES & HORTIFRUTI';
+        else if (c === 'Molhos / Temperos') cat = 'MERCEARIA & MOLHOS';
+        else if (c === 'Bebidas') cat = 'BEBIDAS & CERVEJAS';
+        else if (c === 'Embalagens' || c === 'Descartáveis') cat = 'EMBALAGENS & DESCARTÁVEIS';
+        else cat = c.toUpperCase();
+      } else {
+        // Se não achar no banco, tenta adivinhar
+        var n = it.nome.toLowerCase();
+        if (n.match(/coca|fanta|pepsi|sprite|guaran|mate|cerveja|brahma|kaiser|agua|suco|refri|tial|dell valle/i)) cat = 'BEBIDAS & CERVEJAS';
+        else if (n.match(/hamburguer|bacon|frango|mussarela|presunto|cheddar|requeijao|salsicha|carne|nuggets/i)) cat = 'CARNES, FRIOS & LATICÍNIOS';
+        else if (n.match(/pao|brioche|tomate|alface|cebola|batata|ovo|cenoura/i)) cat = 'PÃES & HORTIFRUTI';
+        else if (n.match(/molho|milho|ervilha|azeitona|ketchup|maionese|sache|leite|oleo/i)) cat = 'MERCEARIA & MOLHOS';
+        else if (n.match(/caixa|saco|sacola|pote|papel|guardanapo/i)) cat = 'EMBALAGENS & DESCARTÁVEIS';
+      }
+
+      if (!agrupado[cat]) agrupado[cat] = [];
+      
+      var qtdTxt = calcularEmbalagemReal(it.nome, it.falta);
+      
+      agrupado[cat].push({ nome: it.nome, qtd: qtdTxt });
+    });
+
+    var dataHoje = new Date().toLocaleDateString('pt-BR');
+    var linhas = ['🛒 *LISTA DE COMPRAS — ' + dataHoje + '*', ''];
+
+    var ordemCats = [
+      'BEBIDAS & CERVEJAS',
+      'CARNES, FRIOS & LATICÍNIOS',
+      'PÃES & HORTIFRUTI',
+      'MERCEARIA & MOLHOS',
+      'EMBALAGENS & DESCARTÁVEIS',
+      'OUTROS'
+    ];
+    
+    var emojis = {
+      'BEBIDAS & CERVEJAS': '🥤',
+      'CARNES, FRIOS & LATICÍNIOS': '🥩',
+      'PÃES & HORTIFRUTI': '🥖',
+      'MERCEARIA & MOLHOS': '🍅',
+      'EMBALAGENS & DESCARTÁVEIS': '📦',
+      'OUTROS': '📌'
+    };
+
+    var catsKeys = Object.keys(agrupado).sort(function(a, b) {
+      var ia = ordemCats.indexOf(a); var ib = ordemCats.indexOf(b);
+      if (ia === -1) ia = 99; if (ib === -1) ib = 99;
+      return ia - ib;
+    });
+
+    catsKeys.forEach(function(cat) {
+      linhas.push((emojis[cat] || '📌') + ' *' + cat + '*');
+      agrupado[cat].sort(function(a, b){ return a.nome.localeCompare(b.nome); });
+      
+      agrupado[cat].forEach(function(item) {
+        var nomeBonito = item.nome.charAt(0).toUpperCase() + item.nome.slice(1).toLowerCase();
+        linhas.push('• ' + item.qtd + ' — ' + nomeBonito);
+      });
+      linhas.push(''); 
+    });
+
+    return linhas.join('\n').trim();
+  };
+
+  // Sobrescrever os botões para usar a nova função
+  setTimeout(function() {
+    var btnCopiar = document.getElementById('btnCopiarCompras');
+    var btnWhats = document.getElementById('btnEnviarWhatsCompras');
+
+    if (btnCopiar) {
+      btnCopiar.onclick = function() {
+        if (window.copiarTexto) window.copiarTexto(window.gerarListaComprasFinal(), 'mEst', 'Lista copiada!');
+      };
+    }
+
+    if (btnWhats) {
+      btnWhats.onclick = function() {
+        window.open('https://wa.me/?text=' + encodeURIComponent(window.gerarListaComprasFinal()), '_blank');
+      };
+    }
+  }, 800);
+
+  console.log('[Patch 17] Inteligência de Cheddar Duplo e Frios em Barra ativada.');
+})();
+</script>
 </body>
 </html>
