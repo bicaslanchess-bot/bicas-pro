@@ -3870,5 +3870,131 @@ atualizarResumoHome();
   }, 600); // Tempo para garantir que a Home já carregou
 })();
 </script>
+  <!-- ============================================================
+     PATCH 12 — Lista de Compras Organizada por Categorias
+     ============================================================ -->
+<script>
+(function(){
+  'use strict';
+  if (window.__bicasPatch12) return;
+  window.__bicasPatch12 = true;
+
+  function gerarListaComprasFormatada() {
+    var est = calcularSaldoEstoque();
+    var falta = est.filter(function(i){ return i.min > 0 && i.saldo < i.min; });
+    
+    if (!falta.length) {
+      return '✅ Nada para comprar! Estoque em dia.';
+    }
+
+    var cats = {};
+    falta.forEach(function(it) {
+      // Busca a categoria no catálogo de insumos, se não achar joga em OUTROS
+      var chave = window.chaveInsumo ? window.chaveInsumo(it.nome) : it.nome.toLowerCase();
+      var catOriginal = (window.insumosCat && window.insumosCat[chave]) ? window.insumosCat[chave].categoria : 'Outros';
+      
+      // Agrupa categorias parecidas para ficar mais limpo
+      var cat = catOriginal.toUpperCase();
+      if (catOriginal === 'Carnes / Frios') cat = 'CARNES, FRIOS & LATICÍNIOS';
+      else if (catOriginal === 'Pães' || catOriginal === 'Hortifruti') cat = 'PÃES & HORTIFRUTI';
+      else if (catOriginal === 'Molhos / Temperos') cat = 'MERCEARIA & MOLHOS';
+      else if (catOriginal === 'Bebidas') cat = 'BEBIDAS & CERVEJAS';
+      else if (catOriginal === 'Embalagens' || catOriginal === 'Descartáveis') cat = 'EMBALAGENS & DESCARTÁVEIS';
+
+      if (!cats[cat]) cats[cat] = [];
+      cats[cat].push(it);
+    });
+
+    var dataHoje = new Date().toLocaleDateString('pt-BR');
+    var linhas = ['🛒 *LISTA DE COMPRAS (ABAIXO DO MÍNIMO) — ' + dataHoje + '*', ''];
+
+    // Define a ordem lógica de exibição no mercado
+    var ordemCats = [
+      'BEBIDAS & CERVEJAS',
+      'CARNES, FRIOS & LATICÍNIOS',
+      'PÃES & HORTIFRUTI',
+      'MERCEARIA & MOLHOS',
+      'EMBALAGENS & DESCARTÁVEIS',
+      'OUTROS'
+    ];
+
+    var emojis = {
+      'BEBIDAS & CERVEJAS': '🥤',
+      'CARNES, FRIOS & LATICÍNIOS': '🥩',
+      'PÃES & HORTIFRUTI': '🥖',
+      'MERCEARIA & MOLHOS': '🍅',
+      'EMBALAGENS & DESCARTÁVEIS': '📦',
+      'OUTROS': '📌'
+    };
+
+    // Ordena as categorias
+    var catsKeys = Object.keys(cats).sort(function(a, b) {
+      var ia = ordemCats.indexOf(a);
+      var ib = ordemCats.indexOf(b);
+      if (ia === -1) ia = 99;
+      if (ib === -1) ib = 99;
+      return ia - ib;
+    });
+
+    catsKeys.forEach(function(cat) {
+      var ico = emojis[cat] || '📌';
+      linhas.push(ico + ' *' + cat + '*');
+      
+      // Ordena alfabeticamente os itens dentro da categoria
+      cats[cat].sort(function(a, b){ return a.nome.localeCompare(b.nome); });
+      
+      cats[cat].forEach(function(it) {
+        var info = converterParaCompra(it.nome, it.falta);
+        var qtdTxt = info.compraTxt;
+        
+        // Limpa o texto para ficar no formato curto (ex: "1 cx", "1 pct", "1,00 kg")
+        qtdTxt = qtdTxt
+          .replace('pacote 12un', 'pct')
+          .replace('pacote 50un', 'pct')
+          .replace('cartela 30un', 'pente')
+          .replace('caixa 36un', 'cx')
+          .replace('pacote', 'pct')
+          .replace('caixa', 'cx');
+        
+        // Remove os parênteses de unidades totais (ex: "(12 un)") para ficar limpo
+        qtdTxt = qtdTxt.replace(/\s*\(.*?\)/, '');
+        
+        // Formata decimais para kg (0.70 kg -> 0,70 kg)
+        if (qtdTxt.indexOf('kg') > -1) {
+          qtdTxt = qtdTxt.replace('.', ',');
+        } else if (qtdTxt.indexOf('un') === -1 && qtdTxt.indexOf('pct') === -1 && qtdTxt.indexOf('cx') === -1) {
+          // Se for só número solto, adiciona 'un'
+          qtdTxt += ' un';
+        }
+
+        linhas.push('• ' + qtdTxt + ' — ' + it.nome);
+      });
+      linhas.push(''); // Linha em branco separando as categorias
+    });
+
+    return linhas.join('\n').trim();
+  }
+
+  // Re-liga os botões com a nova formatação
+  setTimeout(function() {
+    var btnCopiar = document.getElementById('btnCopiarCompras');
+    var btnWhats = document.getElementById('btnEnviarWhatsCompras');
+
+    if (btnCopiar) {
+      btnCopiar.onclick = function() {
+        copiarTexto(gerarListaComprasFormatada(), 'mEst', 'Lista copiada!');
+      };
+    }
+
+    if (btnWhats) {
+      btnWhats.onclick = function() {
+        window.open('https://wa.me/?text=' + encodeURIComponent(gerarListaComprasFormatada()), '_blank');
+      };
+    }
+  }, 500);
+
+  console.log('[Patch 12] Lista de compras organizada por categoria restaurada.');
+})();
+</script>
 </body>
 </html>
