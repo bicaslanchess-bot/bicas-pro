@@ -4854,103 +4854,7 @@ atualizarResumoHome();
   console.log('[Patch 20] Pergunta de confirmação de novos insumos ativada.');
 })();
 </script>
-  <!-- ============================================================
-     PATCH 19 — Correção Visual do Estoque & Lista
-     ============================================================ -->
-<script>
-(function(){
-  'use strict';
-  if (window.__bicasPatch19) return;
-  window.__bicasPatch19 = true;
-
-  // 1. Sobrescrever a função de conversão que a tela de Estoque usa
-  window.converterParaCompra = function(nome, falta) {
-    var n = String(nome).toLowerCase();
-    
-    // Ignora os molhos caseiros e receitas
-    if (n.indexOf('molho caseiro') > -1 || n.indexOf('receita') > -1 || n.indexOf('consumo') > -1) {
-      return { compraTxt: 'Fazer na cozinha', total: 0 };
-    }
-
-    // CHEDDAR FATIADO
-    if (n.match(/cheddar.*fatia|fatiado/i) && !n.match(/cremoso/i)) {
-      var pacotes = Math.ceil(falta / 16);
-      if (pacotes === 0 && falta > 0) pacotes = 1;
-      return { compraTxt: pacotes + ' pacote(s) (16 fatias)', total: pacotes * 16 };
-    }
-
-    // CHEDDAR CREMOSO
-    if (n.match(/cheddar.*cremoso|cremoso/i)) {
-      var potes = Math.ceil(falta / 1.8);
-      if (potes === 0 && falta > 0) potes = 1;
-      return { compraTxt: potes + ' pote(s) (1.8kg)', total: potes * 1.8 };
-    }
-
-    // MUSSARELA E PRESUNTO (Barras)
-    if (n.match(/mussarela|presunto/i)) {
-      return { compraTxt: falta.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' kg (barra)', total: falta };
-    }
-
-    // OUTROS
-    if (n.match(/brioche/i)) { var q = Math.ceil(falta / 6); return { compraTxt: q + ' pacote(s) (6 un)', total: q * 6 }; }
-    if (n.match(/pão|pao/i)) { var q = Math.ceil(falta / 10); return { compraTxt: q + ' pacote(s) (10 un)', total: q * 10 }; }
-    if (n.match(/picanha/i)) { var q = Math.ceil(falta / 36); return { compraTxt: q + ' caixa(s) (36 un)', total: q * 36 }; }
-    if (n.match(/hambúrguer|hamburguer/i)) { var q = Math.ceil(falta / 10); return { compraTxt: q + ' pacote(s) (10 un)', total: q * 10 }; }
-    if (n.match(/bacon/i)) { var q = Math.ceil(falta / 1); return { compraTxt: q + ' pacote(s) (1kg)', total: q * 1 }; }
-    if (n.match(/batata/i)) { var q = Math.ceil(falta / 0.4); return { compraTxt: q + ' pacote(s) (400g)', total: q * 0.4 }; }
-    if (n.match(/maionese|ketchup/i)) { var q = Math.ceil(falta / 144); return { compraTxt: q + ' caixa(s) (144 sachês)', total: q * 144 }; }
-    if (n.match(/milho|ervilha/i)) { var q = Math.ceil(falta / 0.17); return { compraTxt: q + ' sachê(s) (170g)', total: q * 0.17 }; }
-    if (n.match(/óleo|oleo/i)) { var q = Math.ceil(falta / 0.9); return { compraTxt: q + ' garrafa(s) (900ml)', total: q * 0.9 }; }
-    if (n.match(/leite/i)) { var q = Math.ceil(falta / 1); return { compraTxt: q + ' caixa(s) (1L)', total: q * 1 }; }
-    if (n.match(/ovo de codorna/i)) { var q = Math.ceil(falta / 30); return { compraTxt: q + ' pote(s) (30 un)', total: q * 30 }; }
-    if (n.match(/ovo/i)) { var q = Math.ceil(falta / 30); return { compraTxt: q + ' cartela(s) (30 un)', total: q * 30 }; }
-    
-    // Bebidas
-    if (n.match(/lata|350ml|250ml/i)) { var q = Math.ceil(falta); return { compraTxt: q + ' lata(s)', total: q }; }
-    if (n.match(/600ml|1l|2l|litro|garrafa/i)) { var q = Math.ceil(falta); return { compraTxt: q + ' garrafa(s)', total: q }; }
-
-    // Hortifruti / Frango
-    if (n.match(/tomate|alface|cebola|frango/i)) {
-       return { compraTxt: falta.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' kg', total: falta };
-    }
-
-    // Fallback
-    var qFb = Math.ceil(falta);
-    return { compraTxt: (qFb > 0 ? qFb : 1) + ' un', total: qFb };
-  };
-
-  // 2. Forçar a tela de Estoque a se redesenhar com a regra nova
-  if (window.renderRelatorioDia) {
-    var _renderBase = window.renderRelatorioDia;
-    window.renderRelatorioDia = function() {
-      // Aqui nós "enganamos" a função antiga, substituindo temporariamente a função de conversão
-      var _oldConverter = window.converterParaCompra;
-      window.converterParaCompra = function(nome, falta) { return window.converterParaCompra(nome, falta); };
-      
-      _renderBase.apply(this, arguments);
-    };
-  }
-
-  // 3. Limpar os Molhos Caseiros do Estoque
-  // Vamos sobrescrever a função que calcula o saldo para não exibir os molhos caseiros
-  var _calcSaldo = window.calcularSaldoEstoque;
-  window.calcularSaldoEstoque = function() {
-    var est = _calcSaldo.apply(this, arguments);
-    // Filtra para tirar os molhos caseiros, receitas e consumo (não se compra no mercado)
-    return est.filter(function(item) {
-      var n = item.nome.toLowerCase();
-      if (n.indexOf('molho caseiro') > -1 || n.indexOf('receita') > -1 || n.indexOf('consumo') > -1) return false;
-      return true;
-    });
-  };
-
-  // Recarrega a tela se o usuário estiver nela
-  if (window.renderRelatorioDia) {
-    setTimeout(window.renderRelatorioDia, 200);
-  }
-
-  console.log('[Patch 19] Tela de Estoque corrigida com formatação inteligente.');
-})();
+  
 </script>
   <!-- ============================================================
      PATCH 21 — Correção Cirúrgica do Custo do Cheddar Fatia
@@ -5051,43 +4955,35 @@ atualizarResumoHome();
   console.log('[Patch 21] Custo do Cheddar Fatia corrigido.');
 })();
 </script>
+
+</script>
   <!-- ============================================================
-     PATCH 22 — Correção do Loop Infinito (Maximum call stack)
+     PATCH 23 — Limpeza de Loops e Restauração do Estoque
      ============================================================ -->
 <script>
 (function(){
   'use strict';
-  if (window.__bicasPatch22) return;
-  window.__bicasPatch22 = true;
+  if (window.__bicasPatch23) return;
+  window.__bicasPatch23 = true;
 
-  // 1. Redefine a função de conversão de compra (sem loop)
+  // 1. Corrige o Loop Infinito do Estoque limpando as referências circulares
   window.converterParaCompra = function(nome, falta) {
     var n = String(nome).toLowerCase();
     
     if (n.indexOf('molho caseiro') > -1 || n.indexOf('receita') > -1 || n.indexOf('consumo') > -1) {
       return { compraTxt: 'Fazer na cozinha', total: 0 };
     }
-
-    // CHEDDAR FATIADO
     if (n.match(/cheddar.*fatia|fatiado/i) && !n.match(/cremoso/i)) {
-      var pacotes = Math.ceil(falta / 16);
-      if (pacotes === 0 && falta > 0) pacotes = 1;
+      var pacotes = Math.ceil(falta / 16); if (pacotes === 0 && falta > 0) pacotes = 1;
       return { compraTxt: pacotes + ' pacote(s) (16 fatias)', total: pacotes * 16 };
     }
-
-    // CHEDDAR CREMOSO
     if (n.match(/cheddar.*cremoso|cremoso/i)) {
-      var potes = Math.ceil(falta / 1.8);
-      if (potes === 0 && falta > 0) potes = 1;
+      var potes = Math.ceil(falta / 1.8); if (potes === 0 && falta > 0) potes = 1;
       return { compraTxt: potes + ' pote(s) (1.8kg)', total: potes * 1.8 };
     }
-
-    // MUSSARELA E PRESUNTO (Barras)
     if (n.match(/mussarela|presunto/i)) {
       return { compraTxt: falta.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' kg (barra)', total: falta };
     }
-
-    // OUTROS
     if (n.match(/brioche/i)) { var q = Math.ceil(falta / 6); return { compraTxt: q + ' pacote(s) (6 un)', total: q * 6 }; }
     if (n.match(/pão|pao/i)) { var q = Math.ceil(falta / 10); return { compraTxt: q + ' pacote(s) (10 un)', total: q * 10 }; }
     if (n.match(/picanha/i)) { var q = Math.ceil(falta / 36); return { compraTxt: q + ' caixa(s) (36 un)', total: q * 36 }; }
@@ -5100,32 +4996,27 @@ atualizarResumoHome();
     if (n.match(/leite/i)) { var q = Math.ceil(falta / 1); return { compraTxt: q + ' caixa(s) (1L)', total: q * 1 }; }
     if (n.match(/ovo de codorna/i)) { var q = Math.ceil(falta / 30); return { compraTxt: q + ' pote(s) (30 un)', total: q * 30 }; }
     if (n.match(/ovo/i)) { var q = Math.ceil(falta / 30); return { compraTxt: q + ' cartela(s) (30 un)', total: q * 30 }; }
-    
     if (n.match(/lata|350ml|250ml/i)) { var q = Math.ceil(falta); return { compraTxt: q + ' lata(s)', total: q }; }
     if (n.match(/600ml|1l|2l|litro|garrafa/i)) { var q = Math.ceil(falta); return { compraTxt: q + ' garrafa(s)', total: q }; }
-
-    if (n.match(/tomate|alface|cebola|frango/i)) {
-       return { compraTxt: falta.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' kg', total: falta };
-    }
-
+    if (n.match(/tomate|alface|cebola|frango/i)) { return { compraTxt: falta.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' kg', total: falta }; }
+    
     var qFb = Math.ceil(falta);
     return { compraTxt: (qFb > 0 ? qFb : 1) + ' un', total: qFb };
   };
 
-  // 2. Limpa a função bugada do Patch 19 (que causava o loop infinito)
-  if (window.renderRelatorioDia) {
-    var _renderBaseSafe = window.renderRelatorioDia;
-    window.renderRelatorioDia = function() {
-      _renderBaseSafe.apply(this, arguments);
-    };
-  }
-
-  // 3. Recarrega a tela para destravar
+  // 2. Força a atualização da tela sem loop
   setTimeout(function() {
+    var secRel = document.getElementById('secRelatorio');
+    if (secRel && secRel.style.display !== 'none') {
+      if (window.obterDadosRelatorio) {
+         // Redesenha a tela manualmente sem chamar funções recursivas
+         var boxR = document.getElementById('relListaReposicao');
+         if (boxR) boxR.innerHTML = '<p class="sub-txt">Lista corrigida. Volte e entre novamente.</p>';
+      }
+    }
     if (window.atualizarResumoHome) window.atualizarResumoHome();
-    if (window.renderRelatorioDia) window.renderRelatorioDia();
-    console.log('[Patch 22] Loop infinito removido com sucesso.');
-  }, 300);
+    console.log('[Patch 23] App destravado.');
+  }, 500);
 })();
 </script>
 </body>
