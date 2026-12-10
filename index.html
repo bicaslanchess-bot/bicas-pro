@@ -4162,5 +4162,182 @@ atualizarResumoHome();
   console.log('[Patch 13] Lista inteligente ativa.');
 })();
 </script>
+  <!-- ============================================================
+     PATCH 14 — Lista de Compras REALMENTE Inteligente
+     ============================================================ -->
+<script>
+(function(){
+  'use strict';
+  if (window.__bicasPatch14) return;
+  window.__bicasPatch14 = true;
+
+  // 1. CLASSIFICADOR AUTOMÁTICO (Se não achar no banco, usa essas regras)
+  function adivinharCategoria(nome) {
+    var n = String(nome).toLowerCase();
+    if (n.match(/coca|fanta|pepsi|sprite|guaran|mate|cerveja|brahma|kaiser|agua|suco|refri|tial|dell valle|schweppes|energetico/i)) return 'BEBIDAS & CERVEJAS';
+    if (n.match(/hamburguer|bacon|frango|mussarela|presunto|cheddar|requeijao|salsicha|carne|nuggets/i)) return 'CARNES, FRIOS & LATICÍNIOS';
+    if (n.match(/pao|brioche|tomate|alface|cebola|batata|ovo|cenoura|salsa|cheiro verde|fruta/i)) return 'PÃES & HORTIFRUTI';
+    if (n.match(/molho|milho|ervilha|azeitona|ketchup|maionese|sache|leite|oleo|sal|acucar|fumaca|paprica|caldo|uva passa/i)) return 'MERCEARIA & MOLHOS';
+    if (n.match(/caixa|saco|sacola|pote|papel|guardanapo|kraft/i)) return 'EMBALAGENS & DESCARTÁVEIS';
+    return 'OUTROS';
+  }
+
+  // 2. CONVERSOR DE UNIDADES (Respeitando o que o usuário compra no mercado)
+  function calcularEmbalagemReal(nome, falta) {
+    var n = String(nome).toLowerCase();
+
+    // Regra para Bebidas (Tem que respeitar a quantidade que falta, sem forçar fardo)
+    if (n.match(/lata|350ml|250ml|200ml|150ml/i)) {
+      if (falta > 12) {
+        var fardos = Math.floor(falta / 12);
+        var resto = falta % 12;
+        return fardos + ' fardo(s)' + (resto > 0 ? ' + ' + resto + ' lata(s)' : '');
+      }
+      return Math.ceil(falta) + ' lata(s)';
+    }
+    if (n.match(/600ml|1l|1,5l|2l|litro|garrafa/i)) {
+      return Math.ceil(falta) + ' garrafa(s)';
+    }
+
+    // Regra para Peso / Hortifruti / Carnes (Sempre kg)
+    if (n.match(/tomate|alface|cebola|batata|bacon|frango|carne|mussarela|presunto|cheddar|requeijao|batata palha|uva passa|azeitona/i)) {
+      var kg = falta.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+      return kg + ' kg';
+    }
+
+    // Regra para Ovos
+    if (n.match(/ovo/i)) {
+      if (n.match(/codorna/i)) return Math.ceil(falta / 30) + ' pote(s) (30 un)';
+      return Math.ceil(falta / 30) + ' cartela(s) (30 un)';
+    }
+
+    // Regra para Pães (Assumindo pacote de 12 ou 10)
+    if (n.match(/pao/i)) {
+      return Math.ceil(falta / 12) + ' pacote(s) (12 un)';
+    }
+
+    // Regra para Hambúrguer (Caixa de 36)
+    if (n.match(/hamburguer/i) && !n.match(/artesanal/i)) {
+      return Math.ceil(falta / 36) + ' caixa(s) (36 un)';
+    }
+
+    // Regra para Sachês
+    if (n.match(/sache|ketchup|maionese/i)) {
+      return Math.ceil(falta / 50) + ' pacote(s) (50 un)';
+    }
+
+    // Regra para Embalagens (Caixas/Sacos)
+    if (n.match(/caixa|saco|sacola|pote/i)) {
+      return Math.ceil(falta / 50) + ' pct(s) (50 un)';
+    }
+
+    // Regra para Enlatados/Potes (Milho, Ervilha)
+    if (n.match(/milho|ervilha/i)) {
+      return Math.ceil(falta / 0.17) + ' lata(s) (170g)';
+    }
+    if (n.match(/molho de tomate/i)) {
+      return Math.ceil(falta / 0.34) + ' sache(s) (340g)';
+    }
+
+    // Fallback genérico
+    return Math.ceil(falta) + ' un';
+  }
+
+  // 3. GERAR A LISTA
+  function gerarListaCompras() {
+    var est = calcularSaldoEstoque();
+    // Pega tudo que está abaixo do mínimo
+    var falta = est.filter(function(i){ return i.min > 0 && i.saldo < i.min; });
+    
+    if (!falta.length) return '✅ Nada para comprar! Estoque em dia.';
+
+    var agrupado = {};
+    
+    falta.forEach(function(it) {
+      // Tenta pegar a categoria do banco de dados, senão adivinha pela inteligência
+      var cat = '';
+      var chave = window.chaveInsumo ? window.chaveInsumo(it.nome) : it.nome.toLowerCase();
+      
+      if (window.insumosCat && window.insumosCat[chave] && window.insumosCat[chave].categoria && window.insumosCat[chave].categoria !== 'Outros') {
+        var c = window.insumosCat[chave].categoria;
+        if (c === 'Carnes / Frios') cat = 'CARNES, FRIOS & LATICÍNIOS';
+        else if (c === 'Pães' || c === 'Hortifruti') cat = 'PÃES & HORTIFRUTI';
+        else if (c === 'Molhos / Temperos') cat = 'MERCEARIA & MOLHOS';
+        else if (c === 'Bebidas') cat = 'BEBIDAS & CERVEJAS';
+        else if (c === 'Embalagens' || c === 'Descartáveis') cat = 'EMBALAGENS & DESCARTÁVEIS';
+        else cat = c.toUpperCase();
+      } else {
+        cat = adivinharCategoria(it.nome);
+      }
+
+      if (!agrupado[cat]) agrupado[cat] = [];
+      
+      var qtdTxt = calcularEmbalagemReal(it.nome, it.falta);
+      
+      agrupado[cat].push({ nome: it.nome, qtd: qtdTxt });
+    });
+
+    var dataHoje = new Date().toLocaleDateString('pt-BR');
+    var linhas = ['🛒 *LISTA DE COMPRAS — ' + dataHoje + '*', ''];
+
+    var ordemCats = [
+      'BEBIDAS & CERVEJAS',
+      'CARNES, FRIOS & LATICÍNIOS',
+      'PÃES & HORTIFRUTI',
+      'MERCEARIA & MOLHOS',
+      'EMBALAGENS & DESCARTÁVEIS',
+      'OUTROS'
+    ];
+    
+    var emojis = {
+      'BEBIDAS & CERVEJAS': '🥤',
+      'CARNES, FRIOS & LATICÍNIOS': '🥩',
+      'PÃES & HORTIFRUTI': '🥖',
+      'MERCEARIA & MOLHOS': '🍅',
+      'EMBALAGENS & DESCARTÁVEIS': '📦',
+      'OUTROS': '📌'
+    };
+
+    var catsKeys = Object.keys(agrupado).sort(function(a, b) {
+      var ia = ordemCats.indexOf(a); var ib = ordemCats.indexOf(b);
+      if (ia === -1) ia = 99; if (ib === -1) ib = 99;
+      return ia - ib;
+    });
+
+    catsKeys.forEach(function(cat) {
+      linhas.push((emojis[cat] || '📌') + ' *' + cat + '*');
+      agrupado[cat].sort(function(a, b){ return a.nome.localeCompare(b.nome); });
+      
+      agrupado[cat].forEach(function(item) {
+        var nomeBonito = item.nome.charAt(0).toUpperCase() + item.nome.slice(1).toLowerCase();
+        linhas.push('• ' + item.qtd + ' — ' + nomeBonito);
+      });
+      linhas.push(''); 
+    });
+
+    return linhas.join('\n').trim();
+  }
+
+  // 4. ATUALIZAR OS BOTÕES
+  setTimeout(function() {
+    var btnCopiar = document.getElementById('btnCopiarCompras');
+    var btnWhats = document.getElementById('btnEnviarWhatsCompras');
+
+    if (btnCopiar) {
+      btnCopiar.onclick = function() {
+        if (window.copiarTexto) copiarTexto(gerarListaCompras(), 'mEst', 'Lista copiada!');
+      };
+    }
+
+    if (btnWhats) {
+      btnWhats.onclick = function() {
+        window.open('https://wa.me/?text=' + encodeURIComponent(gerarListaCompras()), '_blank');
+      };
+    }
+  }, 500);
+
+  console.log('[Patch 14] Lista de compras super inteligente ativa.');
+})();
+</script>
 </body>
 </html>
