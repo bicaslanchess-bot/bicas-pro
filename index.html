@@ -2544,5 +2544,116 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   }, 600); // Aguarda o carregamento do DOM
 })();
 </script>
+  <!-- ============================================================ -->
+<!-- PATCH 49 — Copiar e Restaurar Backup via Texto (WhatsApp)    -->
+<!-- ============================================================ -->
+<script>
+(function() {
+  'use strict';
+
+  setTimeout(function() {
+    let viewBackup = document.getElementById('viewBackup');
+    
+    if (viewBackup) {
+      // 1. Adiciona o botão de Copiar Texto ao lado do Baixar Arquivo
+      let btnContainer = viewBackup.querySelector('.g2');
+      
+      if (btnContainer && !document.getElementById('btnCopBkp')) {
+        let btnCopiar = document.createElement('button');
+        btnCopiar.id = 'btnCopBkp';
+        btnCopiar.className = 'btn btn-s';
+        btnCopiar.style.background = 'var(--surface-2)';
+        btnCopiar.style.borderColor = 'var(--gold)';
+        btnCopiar.style.color = 'var(--gold-light)';
+        btnCopiar.innerHTML = '📋 Copiar Backup (Texto)';
+        btnCopiar.onclick = function() {
+          // Pega todo o estado atual (notas, fichas, pessoal, etc)
+          let dados = JSON.stringify(state);
+          navigator.clipboard.writeText(dados).then(() => {
+            alert('✅ Backup copiado!\n\nAgora você pode colar no WhatsApp (Mensagens para mim) ou salvar no seu bloco de notas.');
+          }).catch(() => {
+            // Fallback para celulares antigos
+            let t = document.createElement('textarea');
+            t.value = dados;
+            document.body.appendChild(t);
+            t.select();
+            document.execCommand('copy');
+            document.body.removeChild(t);
+            alert('✅ Backup copiado!\n\nAgora você pode colar no WhatsApp.');
+          });
+        };
+        
+        // Insere o botão antes do botão de Baixar
+        btnContainer.insertBefore(btnCopiar, btnContainer.firstChild);
+      }
+    }
+
+    // 2. Ajusta a restauração para aceitar o texto colado
+    let btnRestaurar = document.querySelector('button[onclick="restaurarBackup()"]');
+    if (btnRestaurar) {
+      // A função restaurarBackup() original já lê o textarea, então não precisa mudar muita coisa.
+      // Mas vamos garantir que a mensagem de erro seja mais clara caso o texto do WhatsApp venha com formatação.
+    }
+
+  }, 500);
+})();
+</script>
+  <!-- ============================================================ -->
+<!-- PATCH 50 — Correção do Botão Copiar Backup                   -->
+<!-- ============================================================ -->
+<script>
+(function() {
+  'use strict';
+
+  setTimeout(function() {
+    let viewBackup = document.getElementById('viewBackup');
+    
+    if (viewBackup) {
+      // Procura o botão de Baixar Arquivo que já existe
+      let btnBaixar = viewBackup.querySelector('button[onclick="baixarBackup()"]');
+      
+      if (btnBaixar && !document.getElementById('btnCopBkp')) {
+        let btnCopiar = document.createElement('button');
+        btnCopiar.id = 'btnCopBkp';
+        btnCopiar.className = 'btn btn-s';
+        btnCopiar.style.background = 'var(--surface-2)';
+        btnCopiar.style.borderColor = 'var(--gold)';
+        btnCopiar.style.color = 'var(--gold-light)';
+        btnCopiar.style.marginBottom = '10px'; // Dá um espacinho do outro botão
+        btnCopiar.innerHTML = '📋 Copiar Backup (Texto)';
+        
+        btnCopiar.onclick = function() {
+          let dados = JSON.stringify(state); // Pega tudo: notas, fichas, pessoal, etc.
+          
+          if (navigator.clipboard) {
+            navigator.clipboard.writeText(dados).then(() => {
+              alert('✅ Backup copiado com sucesso!\n\nAgora abra o WhatsApp, vá em "Mensagens para mim mesmo" e cole. Salve essa mensagem para não perder nada.');
+            }).catch(() => {
+              fallbackCopiar(dados);
+            });
+          } else {
+            fallbackCopiar(dados);
+          }
+        };
+        
+        // Insere o botão novo logo acima do botão de baixar arquivo
+        btnBaixar.parentNode.insertBefore(btnCopiar, btnBaixar);
+      }
+    }
+    
+    // Função de segurança para celulares mais antigos
+    function fallbackCopiar(texto) {
+      let t = document.createElement('textarea');
+      t.value = texto;
+      document.body.appendChild(t);
+      t.select();
+      document.execCommand('copy');
+      document.body.removeChild(t);
+      alert('✅ Backup copiado!\n\nAgora abra o WhatsApp e cole.');
+    }
+
+  }, 600); // Aguarda a tela carregar
+})();
+</script>
 </body>
 </html>
