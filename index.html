@@ -2655,5 +2655,173 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   }, 600); // Aguarda a tela carregar
 })();
 </script>
+  <!-- ============================================================ -->
+<!-- PATCH 52 — Correção do Ajuste de Estoque + Campo de Busca    -->
+<!-- ============================================================ -->
+<script>
+(function() {
+  'use strict';
+  if (window.__patch52Estoque) return;
+  window.__patch52Estoque = true;
+
+  // 1. Migra os ajustes antigos para o formato de chave normalizada
+  let ajustesNovos = {};
+  Object.keys(state.estoqueAjuste || {}).forEach(k => {
+    let nk = normalizarInsumo(k);
+    ajustesNovos[nk] = Number(state.estoqueAjuste[k]) || 0;
+  });
+  state.estoqueAjuste = ajustesNovos;
+
+  // 2. Recalcula o saldo usando sempre a chave normalizada
+  window.calcularSaldoEstoque = function() {
+    let mapa = {};
+
+    for (let k in state.estoqueMin) {
+      let norm = normalizarInsumo(k);
+      mapa[norm] = {
+        nome: k.replace(/\b\w/g, l => l.toUpperCase()),
+        comprado: 0,
+        gasto: 0,
+        min: Number(state.estoqueMin[k]) || 0,
+        chave: norm
+      };
+    }
+
+    state.notas.forEach(n => {
+      let norm = normalizarInsumo(n.produto);
+      if (!mapa[norm]) {
+        mapa[norm] = { nome: n.produto, comprado: 0, gasto: 0, min: 0, chave: norm };
+      }
+      mapa[norm].comprado += Number(n.qtd) || 0;
+    });
+
+    state.fichas.forEach(f => {
+      if (!f.vendas) return;
+      Object.keys(f.vendas).forEach(dia => {
+        let q = parseInt(f.vendas[dia] || '0', 10) || 0;
+        if (q <= 0) return;
+        (f.ingredientes || []).forEach(ing => {
+          let norm = normalizarInsumo(ing.nome);
+          if (!mapa[norm]) {
+            mapa[norm] = { nome: ing.nome, comprado: 0, gasto: 0, min: 0, chave: norm };
+          }
+          mapa[norm].gasto += (Number(ing.qtd) || 0) * q;
+        });
+      });
+    });
+
+    let arr = [];
+    Object.keys(mapa).forEach(norm => {
+      let it = mapa[norm];
+      let aj = Number(state.estoqueAjuste[norm] || 0);
+      let saldo = it.comprado - it.gasto + aj;
+      arr.push({
+        nome: it.nome,
+        chave: norm,
+        saldo: saldo,
+        min: it.min,
+        falta: Math.max(0, it.min - saldo)
+      });
+    });
+
+    return arr;
+  };
+
+  // 3. Injeta o campo de busca na tela de Estoque (se ainda não existir)
+  setTimeout(function() {
+    let lista = document.getElementById('listaEstoque');
+    if (lista && !document.getElementById('buscaEstoqueView')) {
+      let inp = document.createElement('input');
+      inp.type = 'text';
+      inp.id = 'buscaEstoqueView';
+      inp.placeholder = '🔍 Buscar insumo no estoque...';
+      inp.style.marginTop = '12px';
+      inp.style.marginBottom = '6px';
+      inp.oninput = function() { window.renderEstoque(); };
+      lista.parentNode.insertBefore(inp, lista);
+    }
+  }, 600);
+
+  // 4. Nova renderização do estoque (com filtro e ajuste funcional)
+  window.renderEstoque = function() {
+    let box = document.getElementById('listaEstoque');
+    if (!box) return;
+
+    let buscaEl = document.getElementById('buscaEstoqueView');
+    let termo = normalizarInsumo(buscaEl ? buscaEl.value : '');
+
+    let est = calcularSaldoEstoque()
+      .filter(e => !normalizarInsumo(e.nome).includes('molho caseiro'))
+      .filter(e => !termo || normalizarInsumo(e.nome).includes(termo))
+      .sort((a, b) => a.nome.localeCompare(b.nome));
+
+    let html = '';
+    est.forEach(e => {
+      let comprar = e.falta > 0 ? calcularEmbalagemCompra(e.nome, e.falta) : '';
+      html += `
+        <div class="list-item" style="flex-direction:column; align-items:stretch;">
+          <div style="display:flex; justify-content:space-between;">
+            <strong>${e.nome}</strong>
+            ${e.falta > 0
+              ? `<span style="color:var(--gold-light); font-size:0.75rem; font-weight:700;">Comprar: ${comprar}</span>`
+              : '<span style="color:var(--green); font-size:0.75rem;">OK</span>'}
+          </div>
+          <div class="row-2" style="margin-top:8px;">
+            <div>
+              <label style="font-size:0.65rem;">Atual: ${Number(e.saldo.toFixed(2))}</label>
+              <input type="number" step="0.01" inputmode="decimal" value="${e.saldo.toFixed(2)}"
+                onchange="ajustarEstoque('${e.chave}', this.value)"
+                onkeydown="if(event.key==='Enter'){this.blur();}">
+            </div>
+            <div>
+              <label style="font-size:0.65rem;">Mínimo</label>
+              <input type="number" step="0.01" inputmode="decimal" value="${e.min}"
+                onchange="ajustarMin('${e.chave}', this.value)"
+                onkeydown="if(event.key==='Enter'){this.blur();}">
+            </div>
+          </div>
+        </div>
+      `;
+    });
+
+    box.innerHTML = html || '<p style="text-align:center; color:var(--text-muted); padding:20px;">Nenhum insumo encontrado.</p>';
+  };
+
+  // 5. Ajuste de estoque corrigido
+  window.ajustarEstoque = function(k, val) {
+    let real = parseFloat(String(val).replace(',', '.')) || 0;
+    let est = calcularSaldoEstoque().find(e => e.chave === k);
+    if (!est) return;
+
+    let ajusteAtual = Number(state.estoqueAjuste[k] || 0);
+    let semAjuste = est.saldo - ajusteAtual; // comprado - gasto
+    state.estoqueAjuste[k] = real - semAjuste;
+
+    save();
+    window.renderEstoque();
+    if (typeof mostrarToast === 'function') {
+      mostrarToast('Estoque de ' + est.nome + ' ajustado para ' + real.toFixed(2));
+    }
+  };
+
+  // 6. Ajuste do mínimo corrigido (mantém a chave original do estoqueMin)
+  window.ajustarMin = function(k, val) {
+    let minimo = parseFloat(String(val).replace(',', '.')) || 0;
+    let original = k;
+    for (let key in state.estoqueMin) {
+      if (normalizarInsumo(key) === k) { original = key; break; }
+    }
+    state.estoqueMin[original] = minimo;
+    save();
+    window.renderEstoque();
+  };
+
+  // Garante que, ao abrir a tela, o campo de busca exista e a lista renderize
+  setTimeout(function() {
+    if (window.renderEstoque) window.renderEstoque();
+  }, 800);
+
+})();
+</script>
 </body>
 </html>
