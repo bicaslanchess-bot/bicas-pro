@@ -2823,5 +2823,482 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
 
 })();
 </script>
+
+
+<!-- ============================================================ -->
+<!-- PATCH 53 — Juntar Duplicados e Apagar Itens do Estoque       -->
+<!-- ============================================================ -->
+<script>
+(function() {
+  'use strict';
+  if (window.__patch53Estoque) return;
+  window.__patch53Estoque = true;
+
+  // Carrega itens ocultos (apagados do estoque sem perder histórico)
+  if (!state.estoqueOcultos) {
+    state.estoqueOcultos = JSON.parse(localStorage.getItem('bp_est_ocultos') || '[]');
+  }
+  function salvarOcultos() {
+    localStorage.setItem('bp_est_ocultos', JSON.stringify(state.estoqueOcultos));
+  }
+
+  // Garante persistência dos ocultos dentro do save() original
+  if (!window.__saveComOcultos) {
+    window.__saveComOcultos = true;
+    let _saveOriginal = window.save;
+    window.save = function() {
+      salvarOcultos();
+      if (typeof _saveOriginal === 'function') _saveOriginal();
+    };
+  }
+
+  // Remove acentos, pontuação e palavras como "de", "da", "do" só para comparação/agrupamento
+  function limparParaComparar(s) {
+    return normalizarInsumo(s)
+      .replace(/\b(de|da|do|das|dos|e|com)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // Mapeia nome/apelido para a chave canônica do catálogo
+  function resolverChaveCatalogo(nome) {
+    let norm = normalizarInsumo(nome);
+    if (!norm) return norm;
+    let cat = state.catalogo || {};
+
+    // Procura chave exata
+    for (let k in cat) {
+      if (normalizarInsumo(k) === norm || normalizarInsumo(cat[k].nome) === norm) {
+        return k;
+      }
+      let aliases = cat[k].aliases || [];
+      for (let a of aliases) {
+        if (normalizarInsumo(a) === norm) return k;
+      }
+    }
+    return norm;
+  }
+
+  // Recalcula saldo respeitando aliases do catálogo e ocultos
+  window.calcularSaldoEstoque = function() {
+    let mapa = {};
+
+    function obterItem(chaveNorm, nomeExibicao) {
+      let catKey = resolverChaveCatalogo(nomeExibicao || chaveNorm);
+      let key = catKey || normalizarInsumo(chaveNorm);
+      if (!mapa[key]) {
+        let nomeBonito = nomeExibicao || key;
+        if (state.catalogo && state.catalogo[catKey] && state.catalogo[catKey].nome) {
+          nomeBonito = state.catalogo[catKey].nome;
+        }
+        mapa[key] = {
+          nome: nomeBonito.replace(/\b\w/g, l => l.toUpperCase()),
+          comprado: 0,
+          gasto: 0,
+          min: 0,
+          chave: key
+        };
+      }
+      return mapa[key];
+    }
+
+    // Mínimos
+    for (let k in state.estoqueMin) {
+      let item = obterItem(k, k);
+      item.min = Number(state.estoqueMin[k]) || 0;
+    }
+
+    // Compras (notas)
+    (state.notas || []).forEach(n => {
+      let item = obterItem(n.produto, n.produto);
+      item.comprado += Number(n.qtd) || 0;
+    });
+
+    // Consumo das fichas
+    (state.fichas || []).forEach(f => {
+      if (!f.vendas) return;
+      Object.keys(f.vendas).forEach(dia => {
+        let q = parseInt(f.vendas[dia] || '0', 10) || 0;
+        if (q <= 0) return;
+        (f.ingredientes || []).forEach(ing => {
+          let item = obterItem(ing.nome, ing.nome);
+          item.gasto += (Number(ing.qtd) || 0) * q;
+        });
+      });
+    });
+
+    // Ajustes manuais (soma por chave resolvida)
+    let ajustesPorChave = {};
+    for (let k in state.estoqueAjuste) {
+      let alvo = resolverChaveCatalogo(k);
+      ajustesPorChave[alvo] = (ajustesPorChave[alvo] || 0) + (Number(state.estoqueAjuste[k]) || 0);
+    }
+
+    let arr = [];
+    Object.keys(mapa).forEach(key => {
+      if (state.estoqueOcultos.includes(key)) return;
+      let it = mapa[key];
+      let aj = Number(ajustesPorChave[key] || 0);
+      let saldo = it.comprado - it.gasto + aj;
+      arr.push({
+        nome: it.nome,
+        chave: key,
+        saldo: saldo,
+        min: it.min,
+        falta: Math.max(0, it.min - saldo)
+      });
+    });
+
+    arr.sort((a, b) => a.nome.localeCompare(b.nome));
+    return arr;
+  };
+
+  // Garante campo de busca na tela de Estoque
+  setTimeout(function() {
+    let lista = document.getElementById('listaEstoque');
+    if (lista && !document.getElementById('buscaEstoqueView')) {
+      let inp = document.createElement('input');
+      inp.type = 'text';
+      inp.id = 'buscaEstoqueView';
+      inp.placeholder = '🔍 Buscar insumo no estoque...';
+      inp.style.marginTop = '12px';
+      inp.style.marginBottom = '6px';
+      inp.oninput = function() { window.renderEstoque(); };
+      lista.parentNode.insertBefore(inp, lista);
+    }
+  }, 600);
+
+  // Renderização com botões Juntar e Apagar
+  window.renderEstoque = function() {
+    let box = document.getElementById('listaEstoque');
+    if (!box) return;
+
+    let buscaEl = document.getElementById('buscaEstoqueView');
+    let termo = normalizarInsumo(buscaEl ? buscaEl.value : '');
+
+    let est = calcularSaldoEstoque()
+      .filter(e => !normalizarInsumo(e.nome).includes('molho caseiro'))
+      .filter(e => !termo || normalizarInsumo(e.nome).includes(termo));
+
+    let html = '';
+    est.forEach(e => {
+      let comprar = e.falta > 0 ? calcularEmbalagemCompra(e.nome, e.falta) : '';
+      html += `
+        <div class="list-item" style="flex-direction:column; align-items:stretch;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+            <div>
+              <strong>${e.nome}</strong><br>
+              ${e.falta > 0
+                ? `<span style="color:var(--gold-light); font-size:0.75rem; font-weight:700;">Comprar: ${comprar}</span>`
+                : '<span style="color:var(--green); font-size:0.75rem;">OK</span>'}
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button class="btn-d" style="background:var(--surface); color:var(--gold-light); border-color:var(--border); padding:4px 8px; font-size:0.65rem;" onclick="abrirMesclarEstoque('${e.chave}')">🔀 Juntar</button>
+              <button class="btn-d" style="background:var(--red-dim); color:var(--red); border-color:rgba(217,93,93,0.3); padding:4px 8px; font-size:0.65rem;" onclick="apagarItemEstoque('${e.chave}')">🗑️ Apagar</button>
+            </div>
+          </div>
+          <div class="row-2" style="margin-top:8px;">
+            <div>
+              <label style="font-size:0.65rem;">Atual: ${Number(e.saldo.toFixed(2))}</label>
+              <input type="number" step="0.01" inputmode="decimal" value="${e.saldo.toFixed(2)}"
+                onchange="ajustarEstoque('${e.chave}', this.value)"
+                onkeydown="if(event.key==='Enter'){this.blur();}">
+            </div>
+            <div>
+              <label style="font-size:0.65rem;">Mínimo</label>
+              <input type="number" step="0.01" inputmode="decimal" value="${e.min}"
+                onchange="ajustarMin('${e.chave}', this.value)"
+                onkeydown="if(event.key==='Enter'){this.blur();}">
+            </div>
+          </div>
+        </div>
+      `;
+    });
+
+    if (state.estoqueOcultos.length > 0) {
+      html += `<button class="btn btn-s" style="margin-top:8px;" onclick="restaurarOcultosEstoque()">👁️ Mostrar ${state.estoqueOcultos.length} item(ns) oculto(s)</button>`;
+    }
+
+    box.innerHTML = html || '<p style="text-align:center; color:var(--text-muted); padding:20px;">Nenhum insumo encontrado.</p>';
+  };
+
+  // Ajustar saldo (corrigido para chave resolvida)
+  window.ajustarEstoque = function(k, val) {
+    let real = parseFloat(String(val).replace(',', '.')) || 0;
+    let key = resolverChaveCatalogo(k);
+    let est = calcularSaldoEstoque().find(e => e.chave === key);
+    if (!est) return;
+
+    let ajusteAtual = Number(state.estoqueAjuste[key] || 0);
+    let semAjuste = est.saldo - ajusteAtual;
+    state.estoqueAjuste[key] = real - semAjuste;
+
+    save();
+    window.renderEstoque();
+    if (typeof mostrarToast === 'function') {
+      mostrarToast('Estoque de ' + est.nome + ' ajustado para ' + real.toFixed(2));
+    }
+  };
+
+  // Ajustar mínimo
+  window.ajustarMin = function(k, val) {
+    let minimo = parseFloat(String(val).replace(',', '.')) || 0;
+    let key = resolverChaveCatalogo(k);
+    let original = key;
+    for (let orig in state.estoqueMin) {
+      if (resolverChaveCatalogo(orig) === key) { original = orig; break; }
+    }
+    state.estoqueMin[original] = minimo;
+    save();
+    window.renderEstoque();
+  };
+
+  // Criar Modal de Mesclagem
+  if (!document.getElementById('modalMesclarEstoque')) {
+    let modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.id = 'modalMesclarEstoque';
+    modal.style.zIndex = '2500';
+    modal.innerHTML = `
+      <div class="modal-box">
+        <div class="modal-header">
+          <div class="modal-title">🔀 Juntar Insumo Duplicado</div>
+          <button class="modal-close" onclick="document.getElementById('modalMesclarEstoque').style.display='none'">×</button>
+        </div>
+        <div class="modal-content">
+          <div id="mesclarOrigemInfo" class="sub-txt" style="margin-bottom:12px;"></div>
+          <input type="text" id="buscaMesclar" placeholder="🔍 Buscar o insumo correto..." oninput="renderListaMesclar()" autocomplete="off">
+          <div id="listaMesclar" style="max-height:45vh; overflow-y:auto;"></div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+
+  window.origemMesclarChave = null;
+
+  window.abrirMesclarEstoque = function(chaveOrigem) {
+    window.origemMesclarChave = chaveOrigem;
+    let est = calcularSaldoEstoque();
+    let origem = est.find(e => e.chave === chaveOrigem);
+    if (!origem) return;
+
+    document.getElementById('mesclarOrigemInfo').innerHTML =
+      `O item <b>${origem.nome}</b> será juntado com outro insumo. Escolha abaixo o insumo correto:`;
+
+    document.getElementById('buscaMesclar').value = '';
+    document.getElementById('modalMesclarEstoque').style.display = 'flex';
+    renderListaMesclar();
+  };
+
+  function pontuacaoSimilaridade(a, b) {
+    let ca = limparParaComparar(a);
+    let cb = limparParaComparar(b);
+    if (!ca || !cb) return 0;
+    if (ca === cb) return 100;
+    if (ca.includes(cb) || cb.includes(ca)) return 70;
+    // Distância simples por palavras em comum
+    let ta = ca.split(' ').filter(Boolean);
+    let tb = cb.split(' ').filter(Boolean);
+    let comuns = ta.filter(w => tb.includes(w)).length;
+    return comuns / Math.max(ta.length, tb.length) * 50;
+  }
+
+  window.renderListaMesclar = function() {
+    let box = document.getElementById('listaMesclar');
+    let origemChave = window.origemMesclarChave;
+    let termo = normalizarInsumo(document.getElementById('buscaMesclar').value || '');
+    let est = calcularSaldoEstoque();
+    let origem = est.find(e => e.chave === origemChave);
+    if (!origem) { box.innerHTML = '<p class="sub-txt">Item não encontrado.</p>'; return; }
+
+    let candidatos = est
+      .filter(e => e.chave !== origemChave)
+      .map(e => ({ ...e, score: pontuacaoSimilaridade(origem.nome, e.nome) }))
+      .filter(e => !termo || normalizarInsumo(e.nome).includes(termo))
+      .sort((a, b) => b.score - a.score || a.nome.localeCompare(b.nome));
+
+    if (!candidatos.length) {
+      box.innerHTML = '<p class="sub-txt" style="text-align:center; padding:12px;">Nenhum outro insumo encontrado.</p>';
+      return;
+    }
+
+    let html = '';
+    candidatos.forEach(c => {
+      let sugestao = c.score >= 100
+        ? '<span class="badge" style="color:var(--green); border-color:var(--green); margin-left:6px;">Duplicado exato</span>'
+        : (c.score >= 70 ? '<span class="badge" style="color:var(--gold-light); margin-left:6px;">Muito parecido</span>' : '');
+
+      html += `
+        <div class="list-item" style="padding:10px; cursor:pointer;" onclick="executarMesclarEstoque('${origemChave}', '${c.chave}')">
+          <div class="list-item-info">
+            <strong>${c.nome}${sugestao}</strong>
+            <div class="sub-txt">Saldo: ${Number(c.saldo.toFixed(2))} | Mín: ${c.min}</div>
+          </div>
+          <button class="btn-d" style="background:var(--gold-dim); color:var(--gold-light); border-color:var(--gold);">Juntar aqui</button>
+        </div>
+      `;
+    });
+
+    box.innerHTML = html;
+  };
+
+  window.executarMesclarEstoque = function(chaveOrigem, chaveDestino) {
+    let est = calcularSaldoEstoque();
+    let origem = est.find(e => e.chave === chaveOrigem);
+    let destino = est.find(e => e.chave === chaveDestino);
+    if (!origem || !destino) return alert('Item não encontrado.');
+
+    if (!confirm(`Juntar "${origem.nome}" dentro de "${destino.nome}"?\n\nTodas as compras, fichas, mínimo e ajustes serão unificados.`)) return;
+
+    let nomeDestino = destino.nome;
+    let normDestino = destino.chave;
+    let normOrigem = origem.chave;
+
+    // 1. Garante entrada do destino no catálogo
+    let catDestinoKey = resolverChaveCatalogo(nomeDestino);
+    if (!state.catalogo[catDestinoKey]) {
+      state.catalogo[catDestinoKey] = { nome: nomeDestino, aliases: [], categoria: 'Outros' };
+    }
+    let catDestino = state.catalogo[catDestinoKey];
+
+    // 2. Adiciona nome e aliases da origem no destino
+    if (!catDestino.aliases) catDestino.aliases = [];
+    if (!catDestino.aliases.some(a => normalizarInsumo(a) === normalizarInsumo(origem.nome))) {
+      catDestino.aliases.push(origem.nome);
+    }
+
+    // Se origem tinha entrada no catálogo, transfere os aliases dela e apaga a entrada
+    for (let k in state.catalogo) {
+      let catItem = state.catalogo[k];
+      let match = normalizarInsumo(k) === normOrigem || normalizarInsumo(catItem.nome) === normOrigem ||
+        (catItem.aliases || []).some(a => normalizarInsumo(a) === normOrigem);
+      if (match && k !== catDestinoKey) {
+        (catItem.aliases || []).forEach(a => {
+          if (!catDestino.aliases.some(x => normalizarInsumo(x) === normalizarInsumo(a))) {
+            catDestino.aliases.push(a);
+          }
+        });
+        if (catItem.nome && !catDestino.aliases.some(x => normalizarInsumo(x) === normalizarInsumo(catItem.nome))) {
+          catDestino.aliases.push(catItem.nome);
+        }
+        delete state.catalogo[k];
+      }
+    }
+
+    // 3. Renomeia notas
+    (state.notas || []).forEach(n => {
+      let nk = resolverChaveCatalogo(n.produto);
+      if (nk === normOrigem || normalizarInsumo(n.produto) === normOrigem) {
+        n.produto = catDestino.nome;
+      }
+    });
+
+    // 4. Renomeia ingredientes das fichas
+    (state.fichas || []).forEach(f => {
+      (f.ingredientes || []).forEach(ing => {
+        let ik = resolverChaveCatalogo(ing.nome);
+        if (ik === normOrigem || normalizarInsumo(ing.nome) === normOrigem) {
+          ing.nome = catDestino.nome;
+        }
+      });
+    });
+
+    // 5. Junta estoqueMin (mantém o maior mínimo entre os dois)
+    let minOrigem = 0, minDestino = 0;
+    for (let k in state.estoqueMin) {
+      let rk = resolverChaveCatalogo(k);
+      if (rk === normOrigem || normalizarInsumo(k) === normOrigem) {
+        minOrigem = Math.max(minOrigem, Number(state.estoqueMin[k]) || 0);
+        delete state.estoqueMin[k];
+      } else if (rk === normDestino || normalizarInsumo(k) === normDestino) {
+        minDestino = Math.max(minDestino, Number(state.estoqueMin[k]) || 0);
+        delete state.estoqueMin[k];
+      }
+    }
+    state.estoqueMin[catDestinoKey] = Math.max(minOrigem, minDestino);
+
+    // 6. Junta ajustes (soma)
+    let ajusteSoma = 0;
+    for (let k in state.estoqueAjuste) {
+      let rk = resolverChaveCatalogo(k);
+      if (rk === normOrigem || rk === normDestino || normalizarInsumo(k) === normOrigem || normalizarInsumo(k) === normDestino) {
+        ajusteSoma += Number(state.estoqueAjuste[k]) || 0;
+        delete state.estoqueAjuste[k];
+      }
+    }
+    state.estoqueAjuste[catDestinoKey] = ajusteSoma;
+
+    // Remove das ocultas se houver
+    state.estoqueOcultos = state.estoqueOcultos.filter(k => k !== normOrigem && k !== normDestino);
+
+    salvarEstoqueMin();
+    salvarEstoqueAjuste();
+    save();
+    document.getElementById('modalMesclarEstoque').style.display = 'none';
+    window.renderEstoque();
+    if (window.renderFichas) window.renderFichas();
+    if (window.renderHome) window.renderHome();
+
+    if (typeof mostrarToast === 'function') {
+      mostrarToast('✅ "' + origem.nome + '" foi juntado com "' + destino.nome + '"');
+    }
+  };
+
+  // Apagar item do estoque (oculta sem perder notas/fichas)
+  window.apagarItemEstoque = function(chave) {
+    let est = calcularSaldoEstoque();
+    let item = est.find(e => e.chave === chave);
+    if (!item) return;
+
+    if (!confirm(`Apagar "${item.nome}" do estoque?\n\nEle sumirá da lista de estoque e compras. O histórico de notas e fichas não será apagado.`)) return;
+
+    let norm = item.chave;
+
+    // Adiciona na lista de ocultos
+    if (!state.estoqueOcultos.includes(norm)) state.estoqueOcultos.push(norm);
+
+    // Remove do catálogo
+    for (let k in state.catalogo) {
+      let c = state.catalogo[k];
+      let match = normalizarInsumo(k) === norm || normalizarInsumo(c.nome) === norm ||
+        (c.aliases || []).some(a => normalizarInsumo(a) === norm);
+      if (match) delete state.catalogo[k];
+    }
+
+    // Remove do mínimo
+    for (let k in state.estoqueMin) {
+      if (resolverChaveCatalogo(k) === norm || normalizarInsumo(k) === norm) delete state.estoqueMin[k];
+    }
+
+    // Remove do ajuste
+    for (let k in state.estoqueAjuste) {
+      if (resolverChaveCatalogo(k) === norm || normalizarInsumo(k) === norm) delete state.estoqueAjuste[k];
+    }
+
+    salvarEstoqueMin();
+    salvarEstoqueAjuste();
+    save();
+    window.renderEstoque();
+    if (typeof mostrarToast === 'function') {
+      mostrarToast('🗑️ "' + item.nome + '" removido do estoque');
+    }
+  };
+
+  // Restaurar itens ocultos
+  window.restaurarOcultosEstoque = function() {
+    state.estoqueOcultos = [];
+    salvarOcultos();
+    save();
+    window.renderEstoque();
+  };
+
+  // Atualiza a tela se já estiver aberta
+  setTimeout(function() {
+    if (window.renderEstoque) window.renderEstoque();
+  }, 800);
+
+})();
+</script>
 </body>
 </html>
