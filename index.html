@@ -3769,6 +3769,365 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   }, 900);
 
 })();
+</script><!-- ============================================================ -->
+<!-- PATCH 55 — Lista de Compras Inteligente + Checklist          -->
+<!-- ============================================================ -->
+<script>
+(function() {
+  'use strict';
+  if (window.__patch55Lista) return;
+  window.__patch55Lista = true;
+
+  // Marcações de compra (checkboxes)
+  let checkState = JSON.parse(localStorage.getItem('bp_lista_check') || '{}');
+  function salvarCheck() {
+    localStorage.setItem('bp_lista_check', JSON.stringify(checkState));
+  }
+
+  // 1. Sugestão inteligente de quantidade/embalagem
+  window.sugerirCompraInteligente = function(nome, falta) {
+    let n = normalizarInsumo(nome);
+    let f = Number(falta) || 0;
+    if (f <= 0) return '';
+    let ceil = Math.max(1, Math.ceil(f));
+
+    // EMBALAGENS / UTENSÍLIOS (primeiro, para não confundir "Caixa hamburguer")
+    if (/caixa hamburguer|caixa de batata|caixa de pizza|pote acoplado|papel acoplado|saco kraft|sacolinha|saquinho|guardanapo|tampa/.test(n)) {
+      return ceil + ' un';
+    }
+
+    // PÃES (antes de hambúrguer)
+    if (/pao brioche|brioche/.test(n)) {
+      return Math.ceil(f / 6) + ' pct (6 un)';
+    }
+    if (/pao de hot dog|pao hot dog/.test(n)) {
+      return Math.ceil(f / 10) + ' pct (10 un)';
+    }
+    if (/pao de hamburguer|pao hamburguer|pao liso/.test(n)) {
+      return Math.ceil(f / 10) + ' pct (10 un)';
+    }
+
+    // HAMBÚRGUERES
+    if (/hamburguer artesanal|hamburguer 56g|hamburguer 55g|picanha/.test(n)) {
+      return Math.ceil(f / 36) + ' cx (36 un)';
+    }
+    if (/hamburguer/.test(n)) {
+      return Math.ceil(f / 10) + ' pct (10 un)';
+    }
+
+    // CHEDDAR / REQUEIJÃO
+    if (/cheddar fatia|cheddar fatiado/.test(n)) {
+      return Math.ceil(f / 16) + ' pct (16 fatias)';
+    }
+    if (/cheddar cremoso|cremoso/.test(n)) {
+      return Math.ceil(f / 1.8) + ' pote (1,8kg)';
+    }
+    if (/requeijao/.test(n)) {
+      return Math.ceil(f / 1.8) + ' pote (1,8kg)';
+    }
+
+    // BATATA / NUGGETS
+    if (/batata frita|batata palha/.test(n)) {
+      return Math.ceil(f / 0.4) + ' pct (400g)';
+    }
+    if (/nuggets/.test(n)) {
+      return Math.max(1, Math.ceil(f)) + ' pct (1kg)';
+    }
+
+    // OVOS
+    if (/ovo de codorna/.test(n)) {
+      return Math.ceil(f / 30) + ' pote (30 un)';
+    }
+    if (/ovo/.test(n)) {
+      return Math.ceil(f / 30) + ' cartela (30 un)';
+    }
+
+    // ENLATADOS / MOLHO DE TOMATE
+    if (/milho|ervilha/.test(n)) {
+      return Math.ceil(f / 0.17) + ' un (170g)';
+    }
+    if (/molho de tomate/.test(n)) {
+      if (f <= 0.5) return '1 un (sachê/lata)';
+      return Math.ceil(f / 0.34) + ' un (340g)';
+    }
+
+    // BEBIDAS (cuidado com "tomate" x "mate")
+    if (/coca|fanta|pepsi|sprite|guarana|refrigerante|refri|\bmate\b|mate couro|del valle|dell valle|tial|suco|agua/.test(n)) {
+      if (/lata|350ml|250ml/.test(n)) return ceil + ' lata(s)';
+      if (/pet|600ml|1l|2l|500ml|473ml|290ml|200ml/.test(n)) {
+        let m = n.match(/(600ml|1l|2l|500ml|473ml|290ml|200ml)/);
+        let vol = m ? ' (' + m[1].toUpperCase().replace('ML', 'ml') + ')' : '';
+        return ceil + ' un' + vol;
+      }
+      return ceil + ' un';
+    }
+    if (/cerveja|brahma|kaizer|kaiser|heineken|skol/.test(n)) {
+      return ceil + ' un';
+    }
+
+    // ÓLEO / LEITE / SACHÊS
+    if (/oleo/.test(n)) {
+      return Math.ceil(f / 0.9) + ' garrafa (900ml)';
+    }
+    if (/leite/.test(n)) {
+      return Math.ceil(f) + ' cx (1L)';
+    }
+    if (/maionese|ketchup/.test(n)) {
+      if (/sache|predilecta|galao/.test(n) || f >= 30) {
+        return Math.ceil(f / 144) + ' cx (144 sachês)';
+      }
+      return ceil + ' un';
+    }
+    if (/caldo/.test(n)) {
+      return ceil + ' un (tablete)';
+    }
+
+    // PESO / KG (frios, hortifruti, temperos)
+    if (/bacon|mussarela|presunto|frango|salsicha|tomate|alface|cebola|azeitona|uva passa|alho poro|salsa|cheiro verde|cream cheese|carne/.test(n)) {
+      let kg = Math.max(0.1, Math.ceil(f * 100) / 100);
+      return kg.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg';
+    }
+
+    // Fallback
+    if (f >= 1) return ceil + ' un';
+    let kg = Math.max(0.1, Math.ceil(f * 100) / 100);
+    return kg.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg';
+  };
+
+  // Mantém compatibilidade com quem chama calcularEmbalagemCompra
+  window.calcularEmbalagemCompra = function(nome, falta) {
+    return window.sugerirCompraInteligente(nome, falta);
+  };
+
+  // 2. Categoria correta por corredor
+  window.categoriaLista = function(nome) {
+    let n = normalizarInsumo(nome);
+
+    if (/caixa hamburguer|caixa de batata|caixa de pizza|pote acoplado|papel acoplado|saco kraft|sacolinha|saquinho|guardanapo|tampa|embalagem|descartavel/.test(n)) {
+      return 'EMBALAGENS';
+    }
+    if (/coca|fanta|pepsi|sprite|guarana|cerveja|brahma|kaizer|kaiser|heineken|skol|agua|del valle|dell valle|tial|suco|refrigerante|refri|\bmate\b|mate couro/.test(n)) {
+      return 'BEBIDAS';
+    }
+    if (/molho|milho|ervilha|maionese|ketchup|oleo|leite|caldo|sal\b|fumaca|paprica|uva passa|azeitona|cream cheese|sache/.test(n)) {
+      return 'MERCEARIA & MOLHOS';
+    }
+    if (/pao|brioche|tomate|alface|cebola|batata palha|ovo|salsa|cheiro verde|alho poro|abacaxi|picles/.test(n)) {
+      return 'PÃES, HORTIFRUTI & OVOS';
+    }
+    if (/hamburguer|bacon|frango|mussarela|presunto|cheddar|salsicha|carne|picanha|requeijao|batata frita|nuggets/.test(n)) {
+      return 'CARNES, FRIOS & CONGELADOS';
+    }
+    return 'OUTROS';
+  };
+
+  // 3. Gera os itens agrupados
+  window.gerarItensListaInteligente = function() {
+    let est = (window.calcularSaldoEstoque ? window.calcularSaldoEstoque() : [])
+      .filter(e => e.falta > 0 && !normalizarInsumo(e.nome).includes('molho caseiro'));
+
+    let mapa = {};
+    est.forEach(e => {
+      let cat = window.categoriaLista(e.nome);
+      if (!mapa[cat]) mapa[cat] = [];
+      mapa[cat].push({
+        chave: e.chave,
+        nome: e.nome,
+        qtdTxt: window.sugerirCompraInteligente(e.nome, e.falta),
+        falta: e.falta
+      });
+    });
+
+    Object.keys(mapa).forEach(cat => {
+      mapa[cat].sort((a, b) => a.nome.localeCompare(b.nome));
+    });
+    return mapa;
+  };
+
+  // 4. Gera texto do WhatsApp
+  window.gerarTextoListaWhats = function(incluirComprados) {
+    let mapa = window.gerarItensListaInteligente();
+    let ordem = ['BEBIDAS', 'CARNES, FRIOS & CONGELADOS', 'PÃES, HORTIFRUTI & OVOS', 'MERCEARIA & MOLHOS', 'EMBALAGENS', 'OUTROS'];
+    let icones = {
+      'BEBIDAS': '🥤',
+      'CARNES, FRIOS & CONGELADOS': '🥩',
+      'PÃES, HORTIFRUTI & OVOS': '🥖',
+      'MERCEARIA & MOLHOS': '🍅',
+      'EMBALAGENS': '📦',
+      'OUTROS': '📌'
+    };
+
+    let dataBr = HOJE.split('-').reverse().join('/');
+    let linhas = ['🛒 *LISTA DE COMPRAS — BICAS LANCHES*', '📅 ' + dataBr, ''];
+    let totalItens = 0;
+
+    ordem.forEach(cat => {
+      if (!mapa[cat]) return;
+      let itens = mapa[cat].filter(it => incluirComprados || !checkState[it.chave]);
+      if (!itens.length) return;
+
+      linhas.push((icones[cat] || '📌') + ' *' + cat + '*');
+      itens.forEach(it => {
+        linhas.push('□ ' + it.qtdTxt + ' — ' + it.nome);
+        totalItens++;
+      });
+      linhas.push('');
+    });
+
+    if (totalItens === 0) {
+      return '✅ Tudo comprado ou estoque em dia!';
+    }
+
+    return linhas.join('\n').trim();
+  };
+
+  // 5. Modal interativo
+  if (!document.getElementById('modalListaCompras')) {
+    let modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.id = 'modalListaCompras';
+    modal.style.zIndex = '2200';
+    modal.innerHTML = `
+      <div class="modal-box">
+        <div class="modal-header">
+          <div class="modal-title">🛒 Lista de Compras</div>
+          <button class="modal-close" onclick="fecharModal('modalListaCompras')">×</button>
+        </div>
+        <div class="modal-content" id="conteudoListaCompras"></div>
+        <div style="padding:14px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:8px;">
+          <div class="row-2" style="gap:8px;">
+            <button type="button" class="btn btn-s" onclick="copiarListaInteligente()" style="margin:0;">📋 Copiar</button>
+            <button type="button" class="btn" onclick="abrirWhatsListaInteligente()" style="margin:0;">📲 WhatsApp</button>
+          </div>
+          <button type="button" class="btn btn-s" onclick="limparMarcacoesLista()" style="margin:0; font-size:0.75rem;">🔄 Limpar marcações</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+
+  window.abrirListaComprasModal = function() {
+    document.getElementById('modalListaCompras').style.display = 'flex';
+    window.renderListaComprasModal();
+  };
+
+  window.renderListaComprasModal = function() {
+    let box = document.getElementById('conteudoListaCompras');
+    if (!box) return;
+
+    let mapa = window.gerarItensListaInteligente();
+    let ordem = ['BEBIDAS', 'CARNES, FRIOS & CONGELADOS', 'PÃES, HORTIFRUTI & OVOS', 'MERCEARIA & MOLHOS', 'EMBALAGENS', 'OUTROS'];
+    let icones = {
+      'BEBIDAS': '🥤',
+      'CARNES, FRIOS & CONGELADOS': '🥩',
+      'PÃES, HORTIFRUTI & OVOS': '🥖',
+      'MERCEARIA & MOLHOS': '🍅',
+      'EMBALAGENS': '📦',
+      'OUTROS': '📌'
+    };
+
+    let total = 0;
+    let marcados = 0;
+    ordem.forEach(cat => {
+      if (!mapa[cat]) return;
+      total += mapa[cat].length;
+      mapa[cat].forEach(it => { if (checkState[it.chave]) marcados++; });
+    });
+
+    if (total === 0) {
+      box.innerHTML = '<p style="text-align:center; color:var(--green); padding:20px; font-weight:600;">✅ Estoque em dia! Nada para comprar.</p>';
+      return;
+    }
+
+    let html = `
+      <div style="margin-bottom:10px; background:var(--surface-2); padding:8px 10px; border-radius:8px; font-size:0.76rem; display:flex; justify-content:space-between;">
+        <span>🛒 ${total} item(ns) para comprar</span>
+        <span style="color:var(--gold-light);">✅ ${marcados} marcado(s)</span>
+      </div>
+    `;
+
+    ordem.forEach(cat => {
+      if (!mapa[cat]) return;
+      html += `
+        <div style="margin-top:14px; margin-bottom:6px; font-size:0.82rem; font-weight:700; color:var(--gold-light);">
+          ${icones[cat] || '📌'} ${cat}
+        </div>
+      `;
+      mapa[cat].forEach(it => {
+        let checked = !!checkState[it.chave];
+        html += `
+          <label style="display:flex; align-items:flex-start; gap:8px; padding:8px; background:var(--surface-2); border:1px solid var(--border); border-radius:8px; margin-bottom:6px; cursor:pointer; ${checked ? 'opacity:0.5;' : ''}">
+            <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleItemLista('${it.chave}')" style="width:18px; height:18px; margin:2px 0 0; accent-color:var(--gold); flex-shrink:0;">
+            <div style="flex:1; font-size:0.82rem; ${checked ? 'text-decoration:line-through;' : ''}">
+              <strong style="color:var(--gold-light);">${it.qtdTxt}</strong> — ${it.nome}
+            </div>
+          </label>
+        `;
+      });
+    });
+
+    box.innerHTML = html;
+  };
+
+  window.toggleItemLista = function(chave) {
+    if (checkState[chave]) delete checkState[chave];
+    else checkState[chave] = true;
+    salvarCheck();
+    window.renderListaComprasModal();
+  };
+
+  window.limparMarcacoesLista = function() {
+    checkState = {};
+    salvarCheck();
+    window.renderListaComprasModal();
+    if (typeof mostrarToast === 'function') mostrarToast('Marcações limpas');
+  };
+
+  function copiarTextoFallback(txt) {
+    if (navigator.clipboard) {
+      return navigator.clipboard.writeText(txt).then(() => true).catch(() => fallback());
+    }
+    return Promise.resolve(fallback());
+    function fallback() {
+      let t = document.createElement('textarea');
+      t.value = txt;
+      document.body.appendChild(t);
+      t.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(t);
+      return ok;
+    }
+  }
+
+  window.copiarListaInteligente = function() {
+    let txt = window.gerarTextoListaWhats(false);
+    copiarTextoFallback(txt).then(() => {
+      if (typeof mostrarToast === 'function') mostrarToast('Lista copiada para o WhatsApp!');
+      else alert('Lista copiada!');
+    });
+  };
+
+  window.abrirWhatsListaInteligente = function() {
+    let txt = window.gerarTextoListaWhats(false);
+    window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
+  };
+
+  // 6. Sobrescreve funções antigas para abrir o modal/listas novas
+  window.copiarListaCompras = function() {
+    window.abrirListaComprasModal();
+  };
+
+  // Reconecta os botões da tela de Estoque/Lista
+  setTimeout(function() {
+    let btnCopiar = document.getElementById('btnCopiarCompras');
+    if (btnCopiar) btnCopiar.onclick = function() { window.abrirListaComprasModal(); };
+
+    let btnWhats = document.getElementById('btnEnviarWhatsCompras');
+    if (btnWhats) btnWhats.onclick = function() { window.abrirWhatsListaInteligente(); };
+  }, 800);
+
+})();
 </script>
 </body>
 </html>
