@@ -4128,6 +4128,49 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   }, 800);
 
 })();
+</script><!-- ============================================================ -->
+<!-- PATCH 56 — Carne crua para Hambúrguer Artesanal 140g         -->
+<!-- ============================================================ -->
+<script>
+(function() {
+  'use strict';
+  if (window.__patch56CarneArtesanal) return;
+  window.__patch56CarneArtesanal = true;
+
+  let _sugerirAntigo = window.sugerirCompraInteligente;
+
+  window.sugerirCompraInteligente = function(nome, falta) {
+    let n = normalizarInsumo(nome);
+    let f = Number(falta) || 0;
+    if (f <= 0) return '';
+
+    // Hambúrguer Artesanal 140g: comprado como carne crua e moldado
+    if (/hamburguer artesanal/.test(n) || /artesanal 140g/.test(n)) {
+      let kg = f * 0.14;
+      let kgTxt = kg.toLocaleString('pt-BR', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+      let qtdUn = Math.ceil(f);
+      return kgTxt + ' kg carne crua (≈ ' + qtdUn + ' un × 140g)';
+    }
+
+    if (typeof _sugerirAntigo === 'function') {
+      return _sugerirAntigo(nome, falta);
+    }
+    return Math.ceil(f) + ' un';
+  };
+
+  // Garante que a função antiga continue usando a nova regra
+  window.calcularEmbalagemCompra = function(nome, falta) {
+    return window.sugerirCompraInteligente(nome, falta);
+  };
+
+  // Se a tela de lista já estiver aberta, atualiza
+  if (typeof window.renderListaComprasModal === 'function') {
+    window.renderListaComprasModal();
+  }
+})();
 </script>
 </body>
 </html>
