@@ -4403,7 +4403,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
 })();
 </script>
 <!-- ============================================================ -->
-<!-- PATCH 64 — Benjamin Lopes Cançado, tomate por unidade e lenço pessoal -->
+<!-- PATCH 65 — Tomate por kg sem confusão + ovo de codorna 1,3kg -->
 <!-- Mantém visual, dados e chaves do localStorage das versões    -->
 <!-- anteriores. Consolida os patches que se sobrescreviam.       -->
 <!-- ============================================================ -->
@@ -4531,7 +4531,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       precoReferencia: 6.37 / 9,
       dataPrecoReferencia: '2026-12-17'
     };
-    if (/ovo de codorna/.test(n)) return emb(30, 30, 'pote (30 un)', 'pote', '', 0);
+    if (/ovo de codorna/.test(n)) return emb(130, 130, 'pote 1,3kg drenado (≈130 ovos)', 'pote', FORNECEDOR_CASA_FAST_FOOD, 60.99);
     if (/ovo/.test(n)) return emb(30, 30, 'cartela (30 un)', 'cartela', FORNECEDOR_SUPERMERCADOS_BH, 19.98);
     if (/nuggets|chicken/.test(n)) return emb(1, 1, 'pct (1kg)', 'pct', FORNECEDOR_SUPERMERCADOS_BH, 17.70);
     if (/milho/.test(n)) return emb(0.17, 0.17, 'lata (170g)', 'lata', FORNECEDOR_SUPERMERCADOS_BH, 2.78);
@@ -4542,7 +4542,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (/detergente|desinfetante|agua sanitaria|sabao|esponja|papel toalha/.test(n)) return emb(1, 1, 'un', 'un', FORNECEDOR_SUPERMERCADOS_BH, 0);
     if (/^tomate$|tomate fresco/.test(n)) return {
       fornecedor: FORNECEDOR_BENJAMIN,
-      embalagem: { qtdConsumo: 0.05, qtdCompraInterna: 0.05, rotulo: 'kg (≈5 tomates/kg)', unidadeCompra: 'kg', modo: 'peso' },
+      embalagem: { qtdConsumo: 1, qtdCompraInterna: 1, rotulo: 'kg (≈5 tomates por kg)', unidadeCompra: 'kg', modo: 'peso' },
       precoReferencia: 15.08 / 0.98, dataPrecoReferencia: '2026-12-17'
     };
     if (/kaizer|kaiser/.test(n)) return emb(1, 1, 'un', 'un', FORNECEDOR_BENJAMIN, 3.69);
@@ -4551,7 +4551,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (/coca.*350|350.*coca/.test(n)) return emb(1, 1, 'lata', 'lata', FORNECEDOR_BENJAMIN, 3.89);
     if (/tomate|salsa|cheiro verde|alface|cebola|mussarela|presunto|salsicha|frango|carne/.test(n)) return {
       fornecedor: '',
-      embalagem: { qtdConsumo: 0.05, qtdCompraInterna: 0.05, rotulo: 'kg', unidadeCompra: 'kg', modo: 'peso' },
+      embalagem: { qtdConsumo: 1, qtdCompraInterna: 1, rotulo: 'kg', unidadeCompra: 'kg', modo: 'peso' },
       precoReferencia: 0, dataPrecoReferencia: ''
     };
     if (/coca|fanta|pepsi|sprite|guarana|cerveja|brahma|kaizer|kaiser|heineken|skol|agua|del valle|dell valle|tial|suco|refrigerante|refri|mate couro/.test(n)) {
@@ -6748,13 +6748,13 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       '<button type="button" class="btn-d" id="btnFecharPerfilCompras" aria-label="Fechar" style="padding:4px 10px;">✕</button></div>' +
       '<div class="modal-content">' +
       '<p class="sub-txt" style="line-height:1.4; margin-bottom:10px;">Escolha um insumo e diga onde você compra, qual é a embalagem real e quanto ela rende no estoque. ' +
-      'Ex.: caixa TH-02 rende 100; bacon pct de 2kg rende 1,5kg pronto; milho lata rende 0,17kg; cheddar a granel rende 1 fatia.</p>' +
+      'Ex.: caixa TH-02 rende 100; bacon pct de 2kg rende 1,5kg pronto; milho lata rende 0,17kg; cheddar a granel rende 1 fatia. Item por peso você compra a quantidade que quiser: tomate ≈5 por kg é só referência, não precisa comprar de 5 em 5.</p>' +
       '<label>Insumo</label><select id="perfilCompraInsumo"></select>' +
       '<label>Fornecedor</label><input type="text" id="perfilCompraFornecedor" list="perfilCompraFornecedores" placeholder="Ex.: Casa do Fast Food">' +
       '<datalist id="perfilCompraFornecedores"><option value="Casa do Fast Food"></option><option value="Supermercados BH"></option><option value="Benjamin Lopes Cançado"></option><option value="A definir"></option></datalist>' +
       '<label>Embalagem que você compra</label><input type="text" id="perfilCompraRotulo" placeholder="Ex.: pct (100 un)">' +
-      '<div class="row-2"><div><label>Rende no estoque</label><input type="text" inputmode="decimal" id="perfilCompraRendimento"></div>' +
-      '<div><label>Preço da embalagem</label><input type="text" inputmode="decimal" id="perfilCompraPreco" placeholder="Opcional"></div></div>' +
+      '<div class="row-2"><div><label id="perfilCompraRendimentoLabel">Rende no estoque</label><input type="text" inputmode="decimal" id="perfilCompraRendimento"></div>' +
+      '<div><label id="perfilCompraPrecoLabel">Preço da embalagem</label><input type="text" inputmode="decimal" id="perfilCompraPreco" placeholder="Opcional"></div></div>' +
       '<label>Como comprar</label><select id="perfilCompraModo">' +
       '<option value="embalagem">Embalagem fechada (pct/cx/cartela/lata)</option>' +
       '<option value="granel">A granel por fatia/unidade</option>' +
@@ -6789,6 +6789,9 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     const preco = precoEmbalagemCompra(item.nome);
     document.getElementById('perfilCompraPreco').value = preco > 0 ? String(Number(preco.toFixed(2))).replace('.', ',') : '';
     document.getElementById('perfilCompraModo').value = perfil.embalagem.modo || 'embalagem';
+    const porPeso = perfil.embalagem.modo === 'peso';
+    document.getElementById('perfilCompraRendimentoLabel').textContent = porPeso ? 'Rende no estoque (kg)' : 'Rende no estoque';
+    document.getElementById('perfilCompraPrecoLabel').textContent = porPeso ? 'Preço por kg' : 'Preço da embalagem';
   }
   function salvarPerfilCompras() {
     const chave = document.getElementById('perfilCompraInsumo').value;
@@ -8611,7 +8614,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       listaCheck: lerCheckLista(),
       vendasPendentes: window.vendasNaoEncontradas || [],
       fichaPendenteVenda: window.fichaPendenteVenda || null,
-      __bicasProVersao: 64,
+      __bicasProVersao: 65,
       __exportadoEm: new Date().toISOString()
     };
   }
