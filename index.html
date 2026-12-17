@@ -4171,6 +4171,185 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     window.renderListaComprasModal();
   }
 })();
+</script><!-- ============================================================ -->
+<!-- PATCH 47 — Valor Estimado da Lista de Compras                -->
+<!-- ============================================================ -->
+<script>
+(function() {
+  'use strict';
+
+  // 1. Custo bruto unitário (o que você REALMENTE paga na nota, sem ajuste de rendimento)
+  window.custoBrutoUnitario = function(nomeInsumo) {
+    const chave = normalizarInsumo(nomeInsumo);
+    let nota = null;
+    for (let i = state.notas.length - 1; i >= 0; i--) {
+      if (normalizarInsumo(state.notas[i].produto) === chave) { nota = state.notas[i]; break; }
+    }
+    if (!nota || nota.valor <= 0 || nota.qtd <= 0) return 0;
+    return nota.valor / nota.qtd;
+  };
+
+  // 2. Estima o custo para repor um item específico (considera embalagem fechada)
+  window.estimarCustoItem = function(nomeInsumo, falta) {
+    if (falta <= 0) return 0;
+    const chave = normalizarInsumo(nomeInsumo);
+    const bruto = window.custoBrutoUnitario(nomeInsumo);
+    if (bruto <= 0) return 0;
+
+    // Casos onde a compra é por embalagem fechada → arredonda pra cima
+    if (chave.includes('cheddar fatia')) {
+      return Math.max(1, Math.ceil(falta / 16)) * bruto;          // pacote = 16 fatias
+    }
+    if (chave.includes('pão') || chave.includes('brioche')) {
+      return Math.max(1, Math.ceil(falta / 10)) * bruto;          // pacote = 10 un
+    }
+    if (chave.includes('hambúrguer') || chave.includes('picanha')) {
+      return Math.max(1, Math.ceil(falta / 36)) * bruto;          // caixa = 36 un
+    }
+    if (chave.includes('batata frita')) {
+      return Math.max(1, Math.ceil(falta / 0.4)) * 0.4 * bruto;   // pacote = 0.4 kg
+    }
+    if (chave.includes('maionese') || chave.includes('ketchup')) {
+      return Math.max(1, Math.ceil(falta / 144)) * bruto;         // caixa = 144 sachês
+    }
+    if (chave.includes('ovo')) {
+      return Math.max(1, Math.ceil(falta / 30)) * bruto;          // cartela = 30 un
+    }
+
+    // Padrão: falta × custo bruto por unidade (kg/un)
+    return falta * bruto;
+  };
+
+  // 3. Estima o custo total de reposição (retorna resumo completo)
+  window.estimarCustoTotal = function() {
+    const est = calcularSaldoEstoque().filter(e => e.falta > 0 && !normalizarInsumo(e.nome).includes('molho caseiro'));
+    let total = 0, comPreco = 0, semPreco = 0;
+    est.forEach(e => {
+      const custo = window.estimarCustoItem(e.nome, e.falta);
+      total += custo;
+      if (custo > 0) comPreco++; else semPreco++;
+    });
+    return { total, quantidade: est.length, comPreco, semPreco };
+  };
+
+  // 4. OVERRIDE: renderEstoque com custo por item + card total no topo
+  window.renderEstoque = function() {
+    const est = calcularSaldoEstoque().filter(e => !normalizarInsumo(e.nome).includes('molho caseiro'));
+    let html = '';
+    let totalGeral = 0;
+    let itensEmFalta = 0;
+    let itensSemNota = 0;
+
+    est.forEach(e => {
+      const comprar = e.falta > 0 ? calcularEmbalagemCompra(e.nome, e.falta) : '';
+      const custo = e.falta > 0 ? window.estimarCustoItem(e.nome, e.falta) : 0;
+
+      if (e.falta > 0) {
+        totalGeral += custo;
+        itensEmFalta++;
+        if (custo === 0) itensSemNota++;
+      }
+
+      const custoHtml = e.falta > 0
+        ? `<div style="margin-top:6px; padding-top:6px; border-top:1px dashed var(--border); font-size:0.75rem; color:${custo > 0 ? 'var(--gold-light)' : 'var(--text-muted)'};">
+             💰 Estimado: <strong>${custo > 0 ? fmt(custo) : 'sem preço cadastrado'}</strong>
+           </div>`
+        : '';
+
+      html += `
+        <div class="list-item" style="flex-direction:column; align-items:stretch;">
+          <div style="display:flex; justify-content:space-between;">
+            <strong>${e.nome}</strong>
+            ${e.falta > 0
+              ? `<span style="color:var(--gold-light); font-size:0.75rem; font-weight:700;">Comprar: ${comprar}</span>`
+              : '<span style="color:var(--green); font-size:0.75rem;">OK</span>'}
+          </div>
+          ${custoHtml}
+          <div class="row-2" style="margin-top:8px;">
+            <div><label style="font-size:0.65rem;">Atual: ${Number(e.saldo.toFixed(2))}</label><input type="number" step="0.01" value="${e.saldo.toFixed(2)}" onchange="ajustarEstoque('${e.chave}', this.value)"></div>
+            <div><label style="font-size:0.65rem;">Mínimo</label><input type="number" step="0.01" value="${e.min}" onchange="ajustarMin('${e.chave}', this.value)"></div>
+          </div>
+        </div>
+      `;
+    });
+
+    let resumo;
+    if (itensEmFalta > 0) {
+      resumo = `
+        <div style="background:linear-gradient(135deg, rgba(200,162,74,0.18), rgba(200,162,74,0.05)); border:1px solid var(--gold); border-radius:12px; padding:14px; margin-bottom:14px; text-align:center;">
+          <div style="font-size:0.7rem; color:var(--text-muted); margin-bottom:4px; font-weight:600; letter-spacing:0.5px;">💰 VALOR ESTIMADO PARA REPOR</div>
+          <div style="font-size:1.9rem; font-weight:800; color:var(--gold-light); letter-spacing:-0.5px;">${fmt(totalGeral)}</div>
+          <div style="font-size:0.7rem; color:var(--text-muted); margin-top:6px;">
+            📦 ${itensEmFalta} item(ns) em falta${itensSemNota > 0 ? ` • ⚠️ ${itensSemNota} sem preço` : ''}
+          </div>
+        </div>
+      `;
+    } else {
+      resumo = `
+        <div style="background:var(--green-dim); border:1px solid var(--green); border-radius:12px; padding:12px; margin-bottom:14px; text-align:center;">
+          <div style="color:var(--green); font-weight:700;">✅ Estoque em dia — nada para comprar</div>
+        </div>
+      `;
+    }
+
+    document.getElementById('listaEstoque').innerHTML = resumo + html;
+  };
+
+  // 5. OVERRIDE: copiarListaCompras com valores por item + total no final
+  window.copiarListaCompras = function() {
+    const est = calcularSaldoEstoque().filter(e => e.falta > 0 && !normalizarInsumo(e.nome).includes('molho caseiro'));
+    if (!est.length) return alert('✅ Tudo em dia! Nada para comprar.');
+
+    let txt = '🛒 *LISTA DE COMPRAS*\n\n';
+    let cats = {};
+    let totalGeral = 0;
+    let semNota = [];
+
+    est.forEach(e => {
+      const custo = window.estimarCustoItem(e.nome, e.falta);
+      totalGeral += custo;
+      if (custo === 0) semNota.push(e.nome);
+
+      let cat = 'OUTROS';
+      const n = normalizarInsumo(e.nome);
+      if (n.match(/coca|fanta|pepsi|sprite|guaran|mate|cerveja|agua|suco|refri|tial/)) cat = 'BEBIDAS';
+      else if (n.match(/hamburguer|bacon|frango|mussarela|presunto|cheddar|salsicha|carne|picanha/)) cat = 'CARNES & FRIOS';
+      else if (n.match(/pao|brioche|tomate|alface|cebola|batata|ovo/)) cat = 'PÃES & HORTIFRUTI';
+      else if (n.match(/molho|milho|ervilha|maionese|ketchup|oleo|leite/)) cat = 'MERCEARIA';
+      else if (n.match(/caixa|saco|sacola|pote|papel/)) cat = 'EMBALAGENS';
+      if (!cats[cat]) cats[cat] = [];
+      cats[cat].push({ ...e, custo });
+    });
+
+    Object.keys(cats).sort().forEach(c => {
+      txt += `*${c}*\n`;
+      cats[c].sort((a,b) => a.nome.localeCompare(b.nome)).forEach(e => {
+        const precoStr = e.custo > 0 ? ` — _${fmt(e.custo)}_` : '';
+        txt += `• ${calcularEmbalagemCompra(e.nome, e.falta)} — ${e.nome}${precoStr}\n`;
+      });
+      txt += '\n';
+    });
+
+    txt += `━━━━━━━━━━━━━━━━━━━━\n`;
+    txt += `💰 *TOTAL ESTIMADO: ${fmt(totalGeral)}*\n`;
+    txt += `📦 ${est.length} item(ns) para comprar`;
+    if (semNota.length > 0) {
+      txt += `\n⚠️ Sem preço cadastrado: ${semNota.join(', ')}`;
+    }
+
+    navigator.clipboard.writeText(txt);
+    alert(`📋 Lista copiada!\n\n💰 Total estimado: ${fmt(totalGeral)}`);
+  };
+
+  // 6. Re-renderiza se o Estoque já estiver aberto
+  setTimeout(() => {
+    const viewEstoque = document.getElementById('viewEstoque');
+    if (viewEstoque && !viewEstoque.classList.contains('hidden')) {
+      window.renderEstoque();
+    }
+  }, 100);
+
+})();
 </script>
 </body>
 </html>
