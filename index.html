@@ -4403,7 +4403,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
 })();
 </script>
 <!-- ============================================================ -->
-<!-- PATCH 62 — App entende o jeito de comprar do Heverson -->
+<!-- PATCH 64 — Benjamin Lopes Cançado, tomate por unidade e lenço pessoal -->
 <!-- Mantém visual, dados e chaves do localStorage das versões    -->
 <!-- anteriores. Consolida os patches que se sobrescreviam.       -->
 <!-- ============================================================ -->
@@ -4458,10 +4458,13 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   // O app aprende fornecedor e embalagem por insumo. Os padrões abaixo vieram
   // das compras reais de 17/12/2026: Casa do Fast Food para itens centrais,
   // pães, carnes e caixa TH-02; Supermercados BH para mercearia, ovo,
-  // nuggets, sachês e cheddar a granel. Tudo pode ser ajustado na tela de
-  // Estoque e é atualizado quando uma compra nova é lançada.
+  // nuggets, sachês e cheddar a granel; Benjamin Lopes Cançado para bebidas,
+  // óleo e tomate (comprado por unidade, pesado em kg: 5 tomates = 0,980kg).
+  // Tudo pode ser ajustado na tela de Estoque e é atualizado quando uma
+  // compra nova é lançada.
   const FORNECEDOR_CASA_FAST_FOOD = 'Casa do Fast Food';
   const FORNECEDOR_SUPERMERCADOS_BH = 'Supermercados BH';
+  const FORNECEDOR_BENJAMIN = 'Benjamin Lopes Cançado';
   function sanitizarPerfilCompras(dados) {
     const limpo = { fornecedores: {}, embalagens: {}, precos: {} };
     if (!ehObjeto(dados)) return limpo;
@@ -4520,8 +4523,8 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (/hamburguer 56g|hamburguer 55g|picanha/.test(n)) return emb(36, 36, 'cx (36 un)', 'cx', FORNECEDOR_CASA_FAST_FOOD, 37.99);
     if (/bacon/.test(n)) return emb(1.5, 2, 'pct (2kg)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 50.99);
     if (/frango desfiado/.test(n)) return emb(0.4, 0.4, 'pct (400g)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 16.99);
-    if (/batata palha/.test(n)) return emb(0.4, 0.4, 'pct (400g)', 'pct', '', 0);
-    if (/batata frita|batata filetada|batata congelada/.test(n)) return emb(0.32, 0.4, 'pct (400g)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 10.99);
+    if (/batata palha|batata filetada|filetada/.test(n)) return emb(0.4, 0.4, 'pct (400g)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 10.99);
+    if (/batata frita|batata congelada/.test(n)) return emb(0.32, 0.4, 'pct (400g)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 10.99);
     if (/cheddar fatia|cheddar fatiado/.test(n)) return {
       fornecedor: FORNECEDOR_SUPERMERCADOS_BH,
       embalagem: { qtdConsumo: 1, qtdCompraInterna: 1 / 16, rotulo: 'fatia a granel', unidadeCompra: 'fatias', modo: 'granel' },
@@ -4535,8 +4538,17 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (/ervilha/.test(n)) return emb(0.17, 0.17, 'lata (170g)', 'lata', FORNECEDOR_SUPERMERCADOS_BH, 2.48);
     if (/sache.*maionese|maionese.*sache|maionese predilecta/.test(n)) return emb(144, 144, 'cx (144 sachês)', 'cx', FORNECEDOR_SUPERMERCADOS_BH, 13.98);
     if (/sache.*ketchup|ketchup.*sache|ketchup predilecta/.test(n)) return emb(144, 144, 'cx (144 sachês)', 'cx', FORNECEDOR_SUPERMERCADOS_BH, 12.99);
-    if (/oleo/.test(n)) return emb(0.9, 0.9, 'garrafa (900ml)', 'garrafa', FORNECEDOR_SUPERMERCADOS_BH, 0);
+    if (/oleo/.test(n)) return emb(0.9, 0.9, 'garrafa (900ml)', 'garrafa', FORNECEDOR_BENJAMIN, 6.99);
     if (/detergente|desinfetante|agua sanitaria|sabao|esponja|papel toalha/.test(n)) return emb(1, 1, 'un', 'un', FORNECEDOR_SUPERMERCADOS_BH, 0);
+    if (/^tomate$|tomate fresco/.test(n)) return {
+      fornecedor: FORNECEDOR_BENJAMIN,
+      embalagem: { qtdConsumo: 0.05, qtdCompraInterna: 0.05, rotulo: 'kg (≈5 tomates/kg)', unidadeCompra: 'kg', modo: 'peso' },
+      precoReferencia: 15.08 / 0.98, dataPrecoReferencia: '2026-12-17'
+    };
+    if (/kaizer|kaiser/.test(n)) return emb(1, 1, 'un', 'un', FORNECEDOR_BENJAMIN, 3.69);
+    if (/brahma/.test(n)) return emb(1, 1, 'un', 'un', FORNECEDOR_BENJAMIN, 4.49);
+    if (/sprite/.test(n)) return emb(1, 1, 'lata', 'lata', FORNECEDOR_BENJAMIN, 3.55);
+    if (/coca.*350|350.*coca/.test(n)) return emb(1, 1, 'lata', 'lata', FORNECEDOR_BENJAMIN, 3.89);
     if (/tomate|salsa|cheiro verde|alface|cebola|mussarela|presunto|salsicha|frango|carne/.test(n)) return {
       fornecedor: '',
       embalagem: { qtdConsumo: 0.05, qtdCompraInterna: 0.05, rotulo: 'kg', unidadeCompra: 'kg', modo: 'peso' },
@@ -4683,12 +4695,16 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   function ehItemLimpeza(nome) {
     return /detergente|desinfetante|agua sanitaria|sabao em po|sabao liquido|esponja|papel toalha|alcool de limpeza/.test(norm(nome));
   }
+  function ehItemPessoal(nome) {
+    return /lenco umedecido|lencos umedecidos|fralda|shampoo|sabonete|creme dental|escova de dente/.test(norm(nome));
+  }
   window.sanitizarPerfilCompras = sanitizarPerfilCompras;
   window.perfilCompraInsumo = perfilCompraInsumo;
   window.normalizarQuantidadeCompra = normalizarQuantidadeCompra;
   window.aprenderPerfilCompra = aprenderPerfilCompra;
   window.precoEmbalagemCompra = precoEmbalagemCompra;
   window.ehItemLimpeza = ehItemLimpeza;
+  window.ehItemPessoal = ehItemPessoal;
 
   // ---------- Data operacional ----------
   // A hamburgueria fecha às 23h50 e o fechamento costuma ser conferido depois
@@ -4970,6 +4986,16 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     const n = norm(nome);
     if (!n) return n;
     const cat = state.catalogo || {};
+    // Na Bicas, a "batata filetada" da nota (ex.: Batata Boa filetada 400g)
+    // é a batata palha usada nas fichas. Nunca criar insumo separado para ela.
+    if (n.includes('filetada')) {
+      for (const k of Object.keys(cat)) {
+        const item = cat[k] || {};
+        if (norm(item.nome).includes('batata palha') || k.includes('batata palha')) return k;
+        if (Array.isArray(item.aliases) && item.aliases.some(a => norm(a).includes('batata palha'))) return k;
+      }
+      return 'batata palha';
+    }
     if (cat[n]) return n;
     for (const k of Object.keys(cat)) {
       const item = cat[k] || {};
@@ -4990,6 +5016,11 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
         state.catalogo[chave].categoria = categoria;
       }
       return state.catalogo[chave].nome;
+    }
+    if (norm(nomeLimpo).includes('filetada')) {
+      state.catalogo['batata palha'] = { nome: 'Batata Palha', aliases: [nomeLimpo], categoria: categoria || 'Carnes, Frios & Congelados' };
+      state.estoqueOcultos = state.estoqueOcultos.filter(k => k !== 'batata palha');
+      return 'Batata Palha';
     }
     const novaChave = norm(nomeLimpo);
     state.catalogo[novaChave] = { nome: nomeLimpo, aliases: [], categoria: categoria || 'Outros' };
@@ -5294,12 +5325,14 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       'Formato: PROD | Categoria | Nome do Produto | ValorTotal | Quantidade | Local | Data (AAAA-MM-DD) | UnidadeCompra\n' +
       'Use nomes oficiais se possível: ' + insumos + '\n' +
       'UnidadeCompra é a unidade REAL da nota: pct, cx, cartela, pote, lata, garrafa, fatias, kg, g, un, L ou ml. O app converte sozinho para o estoque.\n' +
-      'Exemplos do jeito que o Heverson compra: bacon 1 pct de 2kg; caixa hambúrguer TH-02 1 pct com 100; pão de hambúrguer/hot dog pct com 10; brioche pct com 6; hambúrguer 56g cx com 36; frango desfiado e batata frita pct de 400g; ovo cartela com 30; sachê cx com 144; milho/ervilha lata de 170g; óleo garrafa de 900ml.\n' +
+      'Exemplos do jeito que o Heverson compra: bacon 1 pct de 2kg; caixa hambúrguer TH-02 1 pct com 100; pão de hambúrguer/hot dog pct com 10; brioche pct com 6; hambúrguer 56g cx com 36; frango desfiado e batata palha pct de 400g; ovo cartela com 30; sachê cx com 144; milho/ervilha lata de 170g; óleo garrafa de 900ml.\n' +
       'Cheddar/Schreiber a granel: informe a quantidade em fatias quando souber; se só tiver o peso, informe kg ou g. Não transforme 9 fatias em 1 pacote.\n' +
-      'Batata filetada/frita é diferente de batata palha: não troque uma pela outra.\n' +
-      'Itens de limpeza (detergente etc.) NÃO são PROD: responda DESPESA | Outros | Descrição | ValorTotal | Data (AAAA-MM-DD) | PAGO.\n' +
-      'Fornecedores usuais: Casa do Fast Food para bacon, pães, hambúrguer, frango, batata frita e caixa TH-02; Supermercados BH para ovo, nuggets, milho, ervilha, sachês, cheddar e limpeza. Use o local real da nota.\n' +
-      'Se a data não estiver legível na nota, use ' + dataTrabalho() + '. Use ponto ou vírgula nos decimais e responda apenas com as linhas PROD/DESPESA.';
+      'Na nota pode vir escrito batata filetada (ex.: Batata Boa filetada 400g): isso é a batata palha da Bicas, lance como Batata Palha.\n' +
+      'Tomate é comprado por unidade mas pesado na nota (ex.: 5 tomates = 0,980kg): lance a quantidade em kg da nota, não o número de tomates.\n' +
+      'Itens de limpeza da loja (detergente etc.) NÃO são PROD: responda DESPESA | Outros | Descrição | ValorTotal | Data (AAAA-MM-DD) | PAGO.\n' +
+      'Item pessoal na mesma nota (ex.: lenço umedecido) NÃO é da loja: responda PESSOAL | Outros | Descrição | ValorTotal | Data (AAAA-MM-DD).\n' +
+      'Fornecedores usuais: Casa do Fast Food para bacon, pães, hambúrguer, frango, batata palha/filetada e caixa TH-02; Supermercados BH para ovo, nuggets, milho, ervilha, sachês, cheddar e limpeza; Benjamin Lopes Cançado para bebidas, óleo e tomate. Use o local real da nota.\n' +
+      'Se a data não estiver legível na nota, use ' + dataTrabalho() + '. Use ponto ou vírgula nos decimais e responda apenas com as linhas PROD/DESPESA/PESSOAL.';
     return copiarEAlertar(prompt, 'Prompt de COMPRAS copiado!');
   }
   function copiarPromptVendas() {
@@ -5522,6 +5555,15 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (!prod) return alert('Preencha o produto.');
     if (!(valor > 0)) return alert('Preencha um valor maior que zero (ex.: 25,90).');
     if (!(qtdOriginal > 0)) return alert('Preencha uma quantidade maior que zero.');
+    if (ehItemPessoal(prod)) {
+      if (!confirm('Isso parece item pessoal.\n\nLançar como GASTO PESSOAL, fora das contas da loja?')) return;
+      state.gastosPessoais.push({ id: gerarId(), categoria: 'Outros', produto: prod, valor, data });
+      if (!save()) return;
+      document.getElementById('compraProduto').value = '';
+      document.getElementById('compraValor').value = '';
+      document.getElementById('compraQtd').value = '1';
+      return alert('Gasto pessoal salvo!');
+    }
     if (ehItemLimpeza(prod)) {
       if (!confirm('Isso parece item de limpeza.\n\nLançar como DESPESA da loja, sem entrar no estoque de insumos?')) return;
       state.despesasLoja.push({
@@ -6289,7 +6331,13 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     const embalagem = perfil.embalagem;
     if (embalagem.modo === 'peso') {
       const kg = Math.max(0.05, Math.ceil(f / 0.05) * 0.05);
-      return kg.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg';
+      const kgTxt = kg.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg';
+      // Tomate ele compra por unidade: 5 tomates pesaram 0,980kg em 17/12.
+      if (/^tomate$|tomate fresco/.test(norm(nome))) {
+        const tomates = Math.max(1, Math.round(kg / 0.196));
+        return kgTxt + ' (≈' + tomates + (tomates === 1 ? ' tomate' : ' tomates') + ')';
+      }
+      return kgTxt;
     }
     if (embalagem.modo === 'granel') {
       const fatias = Math.ceil(f);
@@ -6327,7 +6375,12 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (!(f > 0)) return 0;
     const perfil = perfilCompraInsumo(nomeInsumo);
     if (perfil.embalagem.modo === 'peso') {
-      const custoUn = obterCustoUnitario(nomeInsumo);
+      let custoUn = obterCustoUnitario(nomeInsumo);
+      const notaPeso = notaMaisRecente(nomeInsumo);
+      if (perfil.precoReferencia > 0 &&
+          (perfil.precoPersonalizado || !notaPeso || !perfil.dataPrecoReferencia || String(notaPeso.data || '') < perfil.dataPrecoReferencia)) {
+        custoUn = perfil.precoReferencia;
+      }
       if (!(custoUn > 0)) return 0;
       return Math.max(0.05, Math.ceil(f / 0.05) * 0.05) * custoUn;
     }
@@ -6399,8 +6452,8 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       '<button type="button" id="btnContagemEstoque" class="btn" style="margin:10px 0 0;">🧮 Contagem rápida / inventário</button>' +
       '<div style="margin-top:12px; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:10px;">' +
       '<div style="font-weight:700; color:var(--gold-light); font-size:0.82rem;">🛒 Meu jeito de comprar</div>' +
-      '<div class="sub-txt" style="line-height:1.4; margin-top:4px;">Casa do Fast Food: bacon, pães, hambúrguer, frango, batata frita e caixa TH-02. ' +
-      'Supermercados BH: ovo, nuggets, milho, ervilha, sachês e cheddar a granel. A lista já sai separada por fornecedor e na embalagem real; ao lançar uma compra, o app aprende fornecedor, embalagem e preço.</div>' +
+      '<div class="sub-txt" style="line-height:1.4; margin-top:4px;">Casa do Fast Food: bacon, pães, hambúrguer, frango, batata palha (na nota: filetada) e caixa TH-02. ' +
+      'Supermercados BH: ovo, nuggets, milho, ervilha, sachês e cheddar a granel. Benjamin Lopes Cançado: bebidas, óleo e tomate. A lista já sai separada por fornecedor e na embalagem real; ao lançar uma compra, o app aprende fornecedor, embalagem e preço.</div>' +
       '<button type="button" id="btnPerfilCompras" class="btn btn-s" style="margin:8px 0 0;">⚙️ Ajustar fornecedor / embalagem</button></div>' +
       ((vencidos.length || vencendo.length)
         ? '<p class="sub-txt" style="margin-top:10px;">' +
@@ -6698,7 +6751,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       'Ex.: caixa TH-02 rende 100; bacon pct de 2kg rende 1,5kg pronto; milho lata rende 0,17kg; cheddar a granel rende 1 fatia.</p>' +
       '<label>Insumo</label><select id="perfilCompraInsumo"></select>' +
       '<label>Fornecedor</label><input type="text" id="perfilCompraFornecedor" list="perfilCompraFornecedores" placeholder="Ex.: Casa do Fast Food">' +
-      '<datalist id="perfilCompraFornecedores"><option value="Casa do Fast Food"></option><option value="Supermercados BH"></option><option value="A definir"></option></datalist>' +
+      '<datalist id="perfilCompraFornecedores"><option value="Casa do Fast Food"></option><option value="Supermercados BH"></option><option value="Benjamin Lopes Cançado"></option><option value="A definir"></option></datalist>' +
       '<label>Embalagem que você compra</label><input type="text" id="perfilCompraRotulo" placeholder="Ex.: pct (100 un)">' +
       '<div class="row-2"><div><label>Rende no estoque</label><input type="text" inputmode="decimal" id="perfilCompraRendimento"></div>' +
       '<div><label>Preço da embalagem</label><input type="text" inputmode="decimal" id="perfilCompraPreco" placeholder="Opcional"></div></div>' +
@@ -6817,6 +6870,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   function ordemFornecedorLista(fornecedor) {
     if (fornecedor === 'Casa do Fast Food') return 0;
     if (fornecedor === 'Supermercados BH') return 1;
+    if (fornecedor === 'Benjamin Lopes Cançado') return 2;
     if (fornecedor === 'A definir') return 99;
     return 50;
   }
@@ -7056,6 +7110,35 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     abrirView('viewFichas');
     editarFicha(id);
   }
+  function unidadeConsumoInsumo(nome) {
+    const n = norm(nome);
+    if (/cheddar fatia|cheddar fatiado/.test(n)) return 'fatia';
+    if (/oleo/.test(n)) return 'litro';
+    if (/bacon|batata palha|filetada|mussarela|presunto|frango desfiado|tomate|alface|cebola|salsa|cheiro verde|milho|ervilha|molho|cheddar cremoso|requeijao|carne/.test(n)) return 'kg';
+    return 'un';
+  }
+  function formatarQtdConsumo(nome, qtd) {
+    const unidade = unidadeConsumoInsumo(nome);
+    const v = numeroFinito(qtd, 0);
+    const num = (x, casas) => String(Number(x.toFixed(casas))).replace('.', ',');
+    if (unidade === 'fatia') return num(v, 2) + ' fatia(s)';
+    if (unidade === 'litro') return v < 1 ? num(v * 1000, 0) + 'ml' : num(v, 3) + 'L';
+    if (unidade === 'kg') return v < 1 ? num(v * 1000, 0) + 'g' : num(v, 3) + 'kg';
+    return num(v, 3) + ' un';
+  }
+  function rotuloCustoUnitario(nome) {
+    const unidade = unidadeConsumoInsumo(nome);
+    if (unidade === 'fatia') return '/fatia';
+    if (unidade === 'litro') return '/L';
+    if (unidade === 'kg') return '/kg';
+    return '/un';
+  }
+  function formatarQtdNotaCusto(nome, nota) {
+    const n = norm(nome);
+    const qtd = numeroFinito(nota && nota.qtd, 0);
+    if (/cheddar fatia|cheddar fatiado/.test(n)) return formatarQtdConsumo(nome, qtd * 16);
+    return formatarQtdConsumo(nome, qtd);
+  }
   function abrirDetalhesCusto(id) {
     const ficha = (state.fichas || []).find(f => String(f.id) === String(id));
     if (!ficha) return;
@@ -7074,14 +7157,14 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       html += '<div style="background:var(--surface-2); border-radius:8px; padding:10px; margin-bottom:8px; border-left:3px solid ' + (pct > 30 ? 'var(--red)' : 'var(--border)') + ';">' +
         '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">' +
         '<div><strong style="font-size:0.85rem;">' + escaparHTML(ing.nome) + '</strong>' +
-        '<div class="sub-txt">Usado: ' + escaparHTML(String(numeroFinito(ing.qtd, 0)).replace('.', ',')) + ' x ' + fmt(ing.custoUn) + '</div></div>' +
+        '<div class="sub-txt">Usado: ' + escaparHTML(formatarQtdConsumo(ing.nome, ing.qtd)) + ' x ' + fmt(ing.custoUn) + escaparHTML(rotuloCustoUnitario(ing.nome)) + '</div></div>' +
         '<div style="text-align:right;"><strong>' + fmt(custoTotal) + '</strong><div class="sub-txt">' + pct.toFixed(1).replace('.', ',') + '% do custo</div></div></div>' +
         (historico.length
           ? '<div style="margin-top:6px; padding-top:6px; border-top:1px dashed var(--border);">' +
             '<div class="sub-txt" style="font-size:0.65rem; margin-bottom:4px;">Histórico recente:</div>' +
             historico.map(n => '<div style="display:flex; justify-content:space-between; font-size:0.7rem; color:var(--text-muted);"><span>' +
-              escaparHTML(formatarDataBR(n.data).slice(0, 5)) + ' - Qtd: ' + escaparHTML(String(numeroFinito(n.qtd, 0)).replace('.', ',')) +
-              '</span><span style="color:var(--gold-light); font-weight:700;">' + fmt(custoUnitarioDaNota(n)) + ' /un</span></div>').join('') + '</div>'
+              escaparHTML(formatarDataBR(n.data).slice(0, 5)) + ' - Qtd: ' + escaparHTML(formatarQtdNotaCusto(ing.nome, n)) +
+              '</span><span style="color:var(--gold-light); font-weight:700;">' + fmt(custoUnitarioDaNota(n)) + escaparHTML(rotuloCustoUnitario(ing.nome)) + '</span></div>').join('') + '</div>'
           : '') + '</div>';
     });
     document.getElementById('conteudoDetalhes').innerHTML = html;
@@ -8420,7 +8503,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     linhas.push(comprasCategoria.length ? comprasCategoria.map(([cat, valor]) => '- Categoria ' + cat + ': ' + fmt(valor)).join('\n') : '- Nenhuma compra no período.');
     if (comprasLocal.length) linhas.push(comprasLocal.map(([local, valor]) => '- Local ' + local + ': ' + fmt(valor)).join('\n'));
     linhas.push('', '=== JEITO DE COMPRAR / LISTA ATUAL POR FORNECEDOR ===');
-    linhas.push('Padrão conhecido: Casa do Fast Food para bacon, pães, hambúrguer, frango, batata frita e caixa TH-02; Supermercados BH para ovo, nuggets, milho, ervilha, sachês e cheddar a granel. Batata frita/filetada é diferente de batata palha. Cheddar a granel é contado em fatias, não como pacote cheio.');
+    linhas.push('Padrão conhecido: Casa do Fast Food para bacon, pães, hambúrguer, frango, batata palha e caixa TH-02; Supermercados BH para ovo, nuggets, milho, ervilha, sachês e cheddar a granel; Benjamin Lopes Cançado para bebidas, óleo e tomate. Na nota, a batata palha pode vir escrita como batata filetada: é o mesmo insumo. Cheddar a granel é contado em fatias, não como pacote cheio. Tomate é comprado por unidade e pesado em kg (5 tomates ≈ 0,980kg). Item pessoal na nota da loja (ex.: lenço umedecido) fica fora das contas da loja.');
     try {
       const agrupadoDossie = gerarItensListaPorFornecedor();
       if (!agrupadoDossie.fornecedores.length) linhas.push('- Lista atual: nada para comprar pelo critério selecionado.');
@@ -8528,7 +8611,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       listaCheck: lerCheckLista(),
       vendasPendentes: window.vendasNaoEncontradas || [],
       fichaPendenteVenda: window.fichaPendenteVenda || null,
-      __bicasProVersao: 62,
+      __bicasProVersao: 64,
       __exportadoEm: new Date().toISOString()
     };
   }
