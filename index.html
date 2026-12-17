@@ -4403,7 +4403,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
 })();
 </script>
 <!-- ============================================================ -->
-<!-- PATCH 61 — Dossiê completo para IA -->
+<!-- PATCH 62 — App entende o jeito de comprar do Heverson -->
 <!-- Mantém visual, dados e chaves do localStorage das versões    -->
 <!-- anteriores. Consolida os patches que se sobrescreviam.       -->
 <!-- ============================================================ -->
@@ -4442,6 +4442,8 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (!Array.isArray(state.contagensEstoque)) state.contagensEstoque = [];
     if (!Array.isArray(state.estoqueOcultos)) state.estoqueOcultos = lerJSONSeguro('bp_est_ocultos', []);
     if (!Array.isArray(state.estoqueOcultos)) state.estoqueOcultos = [];
+    if (!ehObjeto(state.perfilCompras)) state.perfilCompras = lerJSONSeguro('bp_perfil_compras', {});
+    state.perfilCompras = sanitizarPerfilCompras(state.perfilCompras);
     state.estoqueOcultos = Array.from(new Set(state.estoqueOcultos.map(k => norm(k)).filter(Boolean)));
     if (!ehObjeto(state.config.rendimentos)) {
       state.config.rendimentos = { 'bacon': 0.75, 'batata frita': 0.80, 'cheddar fatia': 16, 'cheddar fatiado': 16 };
@@ -4450,6 +4452,243 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (![0, 3, 7, 14].includes(Math.trunc(numeroFinito(state.config.diasCoberturaEstoque, 0)))) state.config.diasCoberturaEstoque = 0;
   }
   garantirEstruturas();
+
+
+  // ---------- Perfil de compras do Heverson ----------
+  // O app aprende fornecedor e embalagem por insumo. Os padrões abaixo vieram
+  // das compras reais de 17/12/2026: Casa do Fast Food para itens centrais,
+  // pães, carnes e caixa TH-02; Supermercados BH para mercearia, ovo,
+  // nuggets, sachês e cheddar a granel. Tudo pode ser ajustado na tela de
+  // Estoque e é atualizado quando uma compra nova é lançada.
+  const FORNECEDOR_CASA_FAST_FOOD = 'Casa do Fast Food';
+  const FORNECEDOR_SUPERMERCADOS_BH = 'Supermercados BH';
+  function sanitizarPerfilCompras(dados) {
+    const limpo = { fornecedores: {}, embalagens: {}, precos: {} };
+    if (!ehObjeto(dados)) return limpo;
+    if (ehObjeto(dados.fornecedores)) {
+      Object.keys(dados.fornecedores).forEach(k => {
+        const chave = norm(k);
+        const fornecedor = texto(dados.fornecedores[k]);
+        if (chave && fornecedor) limpo.fornecedores[chave] = fornecedor;
+      });
+    }
+    if (ehObjeto(dados.embalagens)) {
+      Object.keys(dados.embalagens).forEach(k => {
+        const chave = norm(k);
+        const e = dados.embalagens[k];
+        if (!chave || !ehObjeto(e)) return;
+        const qtdConsumo = numeroFinito(e.qtdConsumo, 0);
+        if (!(qtdConsumo > 0)) return;
+        limpo.embalagens[chave] = {
+          qtdConsumo,
+          qtdCompraInterna: numeroFinito(e.qtdCompraInterna, 0) > 0 ? numeroFinito(e.qtdCompraInterna, 0) : qtdConsumo,
+          rotulo: texto(e.rotulo) || 'embalagem',
+          unidadeCompra: texto(e.unidadeCompra) || 'pct',
+          modo: ['embalagem', 'granel', 'peso'].includes(e.modo) ? e.modo : 'embalagem'
+        };
+      });
+    }
+    if (ehObjeto(dados.precos)) {
+      Object.keys(dados.precos).forEach(k => {
+        const chave = norm(k);
+        const p = dados.precos[k];
+        if (!chave || !ehObjeto(p) || !(numeroFinito(p.valor, 0) > 0)) return;
+        limpo.precos[chave] = {
+          valor: numeroFinito(p.valor, 0),
+          data: dataISOValida(p.data) || HOJE,
+          rotulo: texto(p.rotulo)
+        };
+      });
+    }
+    return limpo;
+  }
+  function perfilCompraPadrao(nome) {
+    const n = norm(nome);
+    const emb = (qtdConsumo, qtdCompraInterna, rotulo, unidadeCompra, fornecedor, precoReferencia) => ({
+      fornecedor: fornecedor || '',
+      embalagem: { qtdConsumo, qtdCompraInterna, rotulo, unidadeCompra: unidadeCompra || 'pct', modo: 'embalagem' },
+      precoReferencia: precoReferencia || 0,
+      dataPrecoReferencia: precoReferencia ? '2026-12-17' : ''
+    });
+    if (/caixa hamburguer|hamburgueira|th 02|th02/.test(n)) return emb(100, 100, 'pct (100 un)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 24.99);
+    if (/caixa de batata|caixa batata/.test(n)) return emb(1, 1, 'un', 'un', '', 0);
+    if (/saquinho|chup chup/.test(n)) return emb(100, 100, 'pct (100 un)', 'pct', '', 1.10);
+    if (/pao brioche|brioche/.test(n)) return emb(6, 6, 'pct (6 un)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 8.95);
+    if (/pao de hot dog|pao hot dog/.test(n)) return emb(10, 10, 'pct (10 un)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 10.99);
+    if (/pao de hamburguer|pao hamburguer|pao liso/.test(n)) return emb(10, 10, 'pct (10 un)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 11.50);
+    if (/hamburguer artesanal|artesanal 140g/.test(n)) return emb(1, 0.14, 'un (140g carne crua)', 'un', '', 0);
+    if (/hamburguer 56g|hamburguer 55g|picanha/.test(n)) return emb(36, 36, 'cx (36 un)', 'cx', FORNECEDOR_CASA_FAST_FOOD, 37.99);
+    if (/bacon/.test(n)) return emb(1.5, 2, 'pct (2kg)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 50.99);
+    if (/frango desfiado/.test(n)) return emb(0.4, 0.4, 'pct (400g)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 16.99);
+    if (/batata palha/.test(n)) return emb(0.4, 0.4, 'pct (400g)', 'pct', '', 0);
+    if (/batata frita|batata filetada|batata congelada/.test(n)) return emb(0.32, 0.4, 'pct (400g)', 'pct', FORNECEDOR_CASA_FAST_FOOD, 10.99);
+    if (/cheddar fatia|cheddar fatiado/.test(n)) return {
+      fornecedor: FORNECEDOR_SUPERMERCADOS_BH,
+      embalagem: { qtdConsumo: 1, qtdCompraInterna: 1 / 16, rotulo: 'fatia a granel', unidadeCompra: 'fatias', modo: 'granel' },
+      precoReferencia: 6.37 / 9,
+      dataPrecoReferencia: '2026-12-17'
+    };
+    if (/ovo de codorna/.test(n)) return emb(30, 30, 'pote (30 un)', 'pote', '', 0);
+    if (/ovo/.test(n)) return emb(30, 30, 'cartela (30 un)', 'cartela', FORNECEDOR_SUPERMERCADOS_BH, 19.98);
+    if (/nuggets|chicken/.test(n)) return emb(1, 1, 'pct (1kg)', 'pct', FORNECEDOR_SUPERMERCADOS_BH, 17.70);
+    if (/milho/.test(n)) return emb(0.17, 0.17, 'lata (170g)', 'lata', FORNECEDOR_SUPERMERCADOS_BH, 2.78);
+    if (/ervilha/.test(n)) return emb(0.17, 0.17, 'lata (170g)', 'lata', FORNECEDOR_SUPERMERCADOS_BH, 2.48);
+    if (/sache.*maionese|maionese.*sache|maionese predilecta/.test(n)) return emb(144, 144, 'cx (144 sachês)', 'cx', FORNECEDOR_SUPERMERCADOS_BH, 13.98);
+    if (/sache.*ketchup|ketchup.*sache|ketchup predilecta/.test(n)) return emb(144, 144, 'cx (144 sachês)', 'cx', FORNECEDOR_SUPERMERCADOS_BH, 12.99);
+    if (/oleo/.test(n)) return emb(0.9, 0.9, 'garrafa (900ml)', 'garrafa', FORNECEDOR_SUPERMERCADOS_BH, 0);
+    if (/detergente|desinfetante|agua sanitaria|sabao|esponja|papel toalha/.test(n)) return emb(1, 1, 'un', 'un', FORNECEDOR_SUPERMERCADOS_BH, 0);
+    if (/tomate|salsa|cheiro verde|alface|cebola|mussarela|presunto|salsicha|frango|carne/.test(n)) return {
+      fornecedor: '',
+      embalagem: { qtdConsumo: 0.05, qtdCompraInterna: 0.05, rotulo: 'kg', unidadeCompra: 'kg', modo: 'peso' },
+      precoReferencia: 0, dataPrecoReferencia: ''
+    };
+    if (/coca|fanta|pepsi|sprite|guarana|cerveja|brahma|kaizer|kaiser|heineken|skol|agua|del valle|dell valle|tial|suco|refrigerante|refri|mate couro/.test(n)) {
+      return emb(1, 1, /lata|350ml|250ml/.test(n) ? 'lata' : 'un', /lata|350ml|250ml/.test(n) ? 'lata' : 'un', '', 0);
+    }
+    if (/cheddar cremoso|requeijao|cremoso/.test(n)) return emb(1.8, 1.8, 'pote (1,8kg)', 'pote', '', 0);
+    if (/molho de tomate/.test(n)) return emb(0.34, 0.34, 'un (340g)', 'un', '', 0);
+    if (/leite/.test(n)) return emb(1, 1, 'cx (1L)', 'cx', '', 0);
+    return emb(1, 1, 'un', 'un', '', 0);
+  }
+  function fornecedorAprendidoHistorico(nome) {
+    const chave = resolverChaveCatalogo(nome);
+    const pontos = {};
+    (state.notas || []).forEach((nota, indice) => {
+      const local = texto(nota.local);
+      if (!local || /^(manual|ia|sem local)$/i.test(local)) return;
+      if (resolverChaveCatalogo(nota.produto) !== chave && norm(nota.produto) !== norm(nome)) return;
+      if (!pontos[local]) pontos[local] = { local, compras: 0, ultimoIndice: -1, ultimaData: '' };
+      pontos[local].compras += 1;
+      pontos[local].ultimoIndice = Math.max(pontos[local].ultimoIndice, indice);
+      if (String(nota.data || '') > pontos[local].ultimaData) pontos[local].ultimaData = String(nota.data || '');
+    });
+    const ordenados = Object.values(pontos).sort((a, b) =>
+      b.compras - a.compras || b.ultimaData.localeCompare(a.ultimaData) || b.ultimoIndice - a.ultimoIndice);
+    return ordenados.length ? ordenados[0].local : '';
+  }
+  function perfilCompraInsumo(nome) {
+    garantirEstruturas();
+    const chave = resolverChaveCatalogo(nome);
+    const padrao = perfilCompraPadrao(nome);
+    const perfil = state.perfilCompras || { fornecedores: {}, embalagens: {}, precos: {} };
+    const fornecedor = texto(perfil.fornecedores[chave]) || padrao.fornecedor || fornecedorAprendidoHistorico(nome) || 'A definir';
+    const embalagem = ehObjeto(perfil.embalagens[chave]) ? { ...padrao.embalagem, ...perfil.embalagens[chave] } : { ...padrao.embalagem };
+    const precoSalvo = ehObjeto(perfil.precos[chave]) ? perfil.precos[chave] : null;
+    return {
+      chave, fornecedor, embalagem,
+      precoReferencia: precoSalvo ? numeroFinito(precoSalvo.valor, 0) : padrao.precoReferencia,
+      dataPrecoReferencia: precoSalvo ? (dataISOValida(precoSalvo.data) || '') : padrao.dataPrecoReferencia,
+      precoPersonalizado: !!precoSalvo
+    };
+  }
+  function normalizarUnidadeCompra(unidade) {
+    const u = norm(unidade).replace(/\s+/g, '');
+    if (!u || u === 'auto' || u === 'automatico') return '';
+    if (['pct', 'pacote', 'pacotes'].includes(u)) return 'pct';
+    if (['cx', 'caixa', 'caixas'].includes(u)) return 'cx';
+    if (['cartela', 'cartelas', 'bandeja', 'bandejas'].includes(u)) return 'cartela';
+    if (['pote', 'potes'].includes(u)) return 'pote';
+    if (['lata', 'latas'].includes(u)) return 'lata';
+    if (['garrafa', 'garrafas'].includes(u)) return 'garrafa';
+    if (['fatia', 'fatias'].includes(u)) return 'fatias';
+    if (['kg', 'quilo', 'quilos'].includes(u)) return 'kg';
+    if (['g', 'grama', 'gramas'].includes(u)) return 'g';
+    if (['l', 'litro', 'litros'].includes(u)) return 'l';
+    if (u === 'ml') return 'ml';
+    if (['un', 'unidade', 'unidades'].includes(u)) return 'un';
+    return u;
+  }
+  function normalizarQuantidadeCompra(nome, quantidade, unidade) {
+    const qtdOriginal = numeroFinito(quantidade, 0);
+    const unidadeNormalizada = normalizarUnidadeCompra(unidade);
+    const perfil = perfilCompraInsumo(nome);
+    const n = norm(nome);
+    let qtdInterna = qtdOriginal;
+    let descricao = '';
+    if (!(qtdOriginal > 0)) return { qtdInterna: 0, qtdOriginal, unidade: unidadeNormalizada, descricao, perfil };
+    if (!unidadeNormalizada) {
+      descricao = 'quantidade no padrão interno do app';
+    } else if (/cheddar fatia|cheddar fatiado/.test(n) && unidadeNormalizada === 'fatias') {
+      qtdInterna = qtdOriginal / 16;
+      descricao = qtdOriginal + ' fatia(s) = ' + String(Number(qtdInterna.toFixed(4))).replace('.', ',') + ' pacote(s) de 16 no padrão interno';
+    } else if (/cheddar fatia|cheddar fatiado/.test(n) && (unidadeNormalizada === 'kg' || unidadeNormalizada === 'g')) {
+      const kg = unidadeNormalizada === 'g' ? qtdOriginal / 1000 : qtdOriginal;
+      const fatias = Math.max(1, Math.round(kg / 0.012));
+      qtdInterna = fatias / 16;
+      descricao = String(kg).replace('.', ',') + 'kg ≈ ' + fatias + ' fatia(s) (12g/fatia, como na compra de 17/12)';
+    } else if ((/milho|ervilha/.test(n)) && (unidadeNormalizada === 'lata' || unidadeNormalizada === 'un')) {
+      qtdInterna = qtdOriginal * 0.17;
+      descricao = qtdOriginal + ' lata(s) de 170g = ' + String(Number(qtdInterna.toFixed(3))).replace('.', ',') + 'kg no estoque';
+    } else if (/oleo/.test(n) && (unidadeNormalizada === 'garrafa' || unidadeNormalizada === 'un')) {
+      qtdInterna = qtdOriginal * 0.9;
+      descricao = qtdOriginal + ' garrafa(s) de 900ml = ' + String(Number(qtdInterna.toFixed(3))).replace('.', ',') + 'L no estoque';
+    } else if (unidadeNormalizada === 'g') {
+      qtdInterna = qtdOriginal / 1000;
+      descricao = qtdOriginal + 'g = ' + String(Number(qtdInterna.toFixed(3))).replace('.', ',') + 'kg';
+    } else if (unidadeNormalizada === 'ml') {
+      qtdInterna = qtdOriginal / 1000;
+      descricao = qtdOriginal + 'ml = ' + String(Number(qtdInterna.toFixed(3))).replace('.', ',') + 'L';
+    } else if (['pct', 'cx', 'cartela', 'pote', 'lata', 'garrafa'].includes(unidadeNormalizada) &&
+               numeroFinito(perfil.embalagem.qtdCompraInterna, 0) > 0 &&
+               perfil.embalagem.unidadeCompra === unidadeNormalizada) {
+      qtdInterna = qtdOriginal * perfil.embalagem.qtdCompraInterna;
+      descricao = qtdOriginal + ' × ' + perfil.embalagem.rotulo;
+    } else if (['pct', 'cx', 'cartela', 'pote'].includes(unidadeNormalizada) &&
+               numeroFinito(perfil.embalagem.qtdCompraInterna, 0) > 0 &&
+               ['pct', 'cx', 'cartela', 'pote'].includes(perfil.embalagem.unidadeCompra)) {
+      qtdInterna = qtdOriginal * perfil.embalagem.qtdCompraInterna;
+      descricao = qtdOriginal + ' × ' + perfil.embalagem.rotulo;
+    } else {
+      descricao = qtdOriginal + ' ' + unidadeNormalizada;
+    }
+    return { qtdInterna, qtdOriginal, unidade: unidadeNormalizada, descricao, perfil };
+  }
+  function aprenderPerfilCompra(nome, local, quantidadeOriginal, unidade, quantidadeInterna, valor) {
+    garantirEstruturas();
+    const chave = resolverChaveCatalogo(nome);
+    if (!chave) return;
+    const localLimpo = texto(local);
+    if (localLimpo && !/^(manual|ia|sem local)$/i.test(localLimpo)) {
+      state.perfilCompras.fornecedores[chave] = localLimpo;
+    }
+    const unidadeNormalizada = normalizarUnidadeCompra(unidade);
+    const qtdOriginal = numeroFinito(quantidadeOriginal, 0);
+    const qtdInterna = numeroFinito(quantidadeInterna, 0);
+    if (!(qtdOriginal > 0) || !(qtdInterna > 0) || !(numeroFinito(valor, 0) > 0)) return;
+    if (['pct', 'cx', 'cartela', 'pote', 'lata', 'garrafa'].includes(unidadeNormalizada)) {
+      const padrao = perfilCompraPadrao(nome);
+      state.perfilCompras.embalagens[chave] = {
+        qtdConsumo: (qtdInterna * fatorConversaoEstoque(nome)) / qtdOriginal,
+        qtdCompraInterna: qtdInterna / qtdOriginal,
+        rotulo: padrao.embalagem.rotulo || unidadeNormalizada,
+        unidadeCompra: unidadeNormalizada,
+        modo: 'embalagem'
+      };
+      state.perfilCompras.precos[chave] = { valor: numeroFinito(valor, 0) / qtdOriginal, data: HOJE, rotulo: padrao.embalagem.rotulo || '' };
+    } else if (unidadeNormalizada === 'fatias') {
+      state.perfilCompras.precos[chave] = { valor: numeroFinito(valor, 0) / qtdOriginal, data: HOJE, rotulo: 'fatia a granel' };
+    }
+  }
+  function precoEmbalagemCompra(nome) {
+    const perfil = perfilCompraInsumo(nome);
+    const nota = notaMaisRecente(nome);
+    const dataNota = nota ? String(nota.data || '') : '';
+    if (perfil.precoReferencia > 0 &&
+        (perfil.precoPersonalizado || !nota || !perfil.dataPrecoReferencia || dataNota < perfil.dataPrecoReferencia)) {
+      return perfil.precoReferencia;
+    }
+    const custoUn = obterCustoUnitario(nome);
+    return custoUn > 0 ? custoUn * numeroFinito(perfil.embalagem.qtdConsumo, 0) : 0;
+  }
+  function ehItemLimpeza(nome) {
+    return /detergente|desinfetante|agua sanitaria|sabao em po|sabao liquido|esponja|papel toalha|alcool de limpeza/.test(norm(nome));
+  }
+  window.sanitizarPerfilCompras = sanitizarPerfilCompras;
+  window.perfilCompraInsumo = perfilCompraInsumo;
+  window.normalizarQuantidadeCompra = normalizarQuantidadeCompra;
+  window.aprenderPerfilCompra = aprenderPerfilCompra;
+  window.precoEmbalagemCompra = precoEmbalagemCompra;
+  window.ehItemLimpeza = ehItemLimpeza;
 
   // ---------- Data operacional ----------
   // A hamburgueria fecha às 23h50 e o fechamento costuma ser conferido depois
@@ -4630,6 +4869,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       localStorage.setItem('bp_estoque_validade', JSON.stringify(state.estoqueValidade));
       localStorage.setItem('bp_contagens_estoque', JSON.stringify(state.contagensEstoque));
       localStorage.setItem('bp_est_ocultos', JSON.stringify(state.estoqueOcultos));
+      localStorage.setItem('bp_perfil_compras', JSON.stringify(state.perfilCompras));
       salvandoAlertaErro = false;
     } catch (e) {
       if (!salvandoAlertaErro) {
@@ -5050,11 +5290,16 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   // ---------- Prompts e importação por IA ----------
   function copiarPromptIA() {
     const insumos = Object.values(state.catalogo || {}).map(i => i.nome).filter(Boolean).sort((a, b) => a.localeCompare(b, 'pt-BR')).join(', ');
-    const prompt = 'Extraia os itens desta nota fiscal.\n' +
-      'Formato: PROD | Categoria | Nome do Produto | ValorTotal | Quantidade | Local | Data (AAAA-MM-DD)\n' +
+    const prompt = 'Extraia os itens desta nota fiscal da Bicas Lanches.\n' +
+      'Formato: PROD | Categoria | Nome do Produto | ValorTotal | Quantidade | Local | Data (AAAA-MM-DD) | UnidadeCompra\n' +
       'Use nomes oficiais se possível: ' + insumos + '\n' +
-      'Quantidade: informe a quantidade da nota, SEM multiplicar por rendimento. Bacon e batata em kg (peso cru); cheddar fatiado em pacotes; os demais na unidade da nota.\n' +
-      'Se a data não estiver legível na nota, use ' + dataTrabalho() + '. Use ponto ou vírgula nos decimais e responda apenas com as linhas PROD.';
+      'UnidadeCompra é a unidade REAL da nota: pct, cx, cartela, pote, lata, garrafa, fatias, kg, g, un, L ou ml. O app converte sozinho para o estoque.\n' +
+      'Exemplos do jeito que o Heverson compra: bacon 1 pct de 2kg; caixa hambúrguer TH-02 1 pct com 100; pão de hambúrguer/hot dog pct com 10; brioche pct com 6; hambúrguer 56g cx com 36; frango desfiado e batata frita pct de 400g; ovo cartela com 30; sachê cx com 144; milho/ervilha lata de 170g; óleo garrafa de 900ml.\n' +
+      'Cheddar/Schreiber a granel: informe a quantidade em fatias quando souber; se só tiver o peso, informe kg ou g. Não transforme 9 fatias em 1 pacote.\n' +
+      'Batata filetada/frita é diferente de batata palha: não troque uma pela outra.\n' +
+      'Itens de limpeza (detergente etc.) NÃO são PROD: responda DESPESA | Outros | Descrição | ValorTotal | Data (AAAA-MM-DD) | PAGO.\n' +
+      'Fornecedores usuais: Casa do Fast Food para bacon, pães, hambúrguer, frango, batata frita e caixa TH-02; Supermercados BH para ovo, nuggets, milho, ervilha, sachês, cheddar e limpeza. Use o local real da nota.\n' +
+      'Se a data não estiver legível na nota, use ' + dataTrabalho() + '. Use ponto ou vírgula nos decimais e responda apenas com as linhas PROD/DESPESA.';
     return copiarEAlertar(prompt, 'Prompt de COMPRAS copiado!');
   }
   function copiarPromptVendas() {
@@ -5110,13 +5355,18 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       const p = linha.split('|').map(x => x.trim());
       const nomeLido = texto(p[2]);
       const valor = parseNumeroBR(p[3]);
-      const qtd = p[4] === undefined || p[4] === '' ? 1 : parseNumeroBR(p[4]);
+      const qtdOriginal = p[4] === undefined || p[4] === '' ? 1 : parseNumeroBR(p[4]);
       const data = p[6] ? dataISOValida(p[6]) : (dataISOValida(opcoes.dataPadrao) || dataTrabalho());
-      if (p.length < 4 || !nomeLido || !(valor > 0) || !(qtd > 0) || !data) { invalidas += 1; return; }
+      const unidadeCompra = texto(p[7]);
+      if (p.length < 4 || !nomeLido || !(valor > 0) || !(qtdOriginal > 0) || !data) { invalidas += 1; return; }
       const chaveResolvida = resolverChaveCatalogo(nomeLido);
       const existente = state.catalogo[chaveResolvida] || null;
+      const nomeParaConversao = existente ? existente.nome : nomeLido;
+      const conversao = normalizarQuantidadeCompra(nomeParaConversao, qtdOriginal, unidadeCompra);
+      if (!(conversao.qtdInterna > 0)) { invalidas += 1; return; }
       loteIA.push({
-        categoria: texto(p[1]) || 'Outros', nomeLido, valor, qtd,
+        categoria: texto(p[1]) || 'Outros', nomeLido, valor, qtd: conversao.qtdInterna,
+        qtdOriginal, unidadeCompra: conversao.unidade, conversaoDescricao: conversao.descricao,
         local: texto(p[5]) || 'IA', data,
         insumoOficial: existente ? existente.nome : null,
         acao: existente ? 'MANTER' : 'NOVO', vincularA: ''
@@ -5127,7 +5377,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       renderizarRevisaoIA();
       document.getElementById('modalIA').style.display = 'flex';
     } else if (!opcoes.silencioso) {
-      alert('Formato inválido. Use linhas "PROD | Categoria | Produto | Valor | Qtd | Local | Data" com valor e quantidade maiores que zero.');
+      alert('Formato inválido. Use linhas "PROD | Categoria | Produto | Valor | Qtd | Local | Data | Unidade" com valor e quantidade maiores que zero.');
     }
     return { cont: loteIA.length, invalidas };
   }
@@ -5148,7 +5398,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
         html += '<div class="list-item" style="border-left-color:var(--green); flex-direction:column; align-items:stretch; margin-bottom:10px; position:relative;">' + botaoRemover +
           '<div style="display:flex; justify-content:space-between; padding-right:30px;"><strong>' + escaparHTML(item.nomeLido) + '</strong>' +
           '<span style="color:var(--green); font-size:0.75rem; font-weight:bold;">✓ Reconhecido</span></div>' +
-          '<div class="sub-txt">Salvará como: <b>' + escaparHTML(item.insumoOficial) + '</b> | ' + fmt(item.valor) + ' | Qtd: ' + escaparHTML(String(item.qtd).replace('.', ',')) + ' | ' + escaparHTML(formatarDataBR(item.data)) + '</div></div>';
+          '<div class="sub-txt">Salvará como: <b>' + escaparHTML(item.insumoOficial) + '</b> | ' + fmt(item.valor) + ' | ' + escaparHTML(item.conversaoDescricao || ('Qtd: ' + String(item.qtd).replace('.', ','))) + ' | ' + escaparHTML(item.local) + ' | ' + escaparHTML(formatarDataBR(item.data)) + '</div></div>';
       } else {
         let options = '<option value="NOVO">➕ Criar Novo Insumo</option>';
         Object.keys(state.catalogo || {})
@@ -5159,7 +5409,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
         html += '<div class="list-item" style="border-left-color:var(--red); flex-direction:column; align-items:stretch; margin-bottom:10px; position:relative;">' + botaoRemover +
           '<div style="display:flex; justify-content:space-between; margin-bottom:4px; padding-right:30px;"><strong>' + escaparHTML(item.nomeLido) + '</strong>' +
           '<span style="color:var(--red); font-size:0.75rem; font-weight:bold;">⚠️ Desconhecido</span></div>' +
-          '<div class="sub-txt" style="margin-bottom:8px;">' + fmt(item.valor) + ' | Qtd: ' + escaparHTML(String(item.qtd).replace('.', ',')) + ' | ' + escaparHTML(formatarDataBR(item.data)) + '</div>' +
+          '<div class="sub-txt" style="margin-bottom:8px;">' + fmt(item.valor) + ' | ' + escaparHTML(item.conversaoDescricao || ('Qtd: ' + String(item.qtd).replace('.', ','))) + ' | ' + escaparHTML(item.local) + ' | ' + escaparHTML(formatarDataBR(item.data)) + '</div>' +
           '<select data-vincular-ia="' + idx + '">' + options + '</select></div>';
       }
     });
@@ -5214,10 +5464,13 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
         }
         const chaveFinal = resolverChaveCatalogo(nomeFinal);
         state.estoqueOcultos = state.estoqueOcultos.filter(k => k !== chaveFinal);
+        const conversaoFinal = normalizarQuantidadeCompra(nomeFinal, item.qtdOriginal || item.qtd, item.unidadeCompra);
         state.notas.push({
           id: gerarId(), data: item.data, local: item.local, categoria: item.categoria,
-          produto: nomeFinal, valor: item.valor, qtd: item.qtd
+          produto: nomeFinal, valor: item.valor, qtd: conversaoFinal.qtdInterna,
+          qtdCompraOriginal: item.qtdOriginal || item.qtd, unidadeCompra: conversaoFinal.unidade
         });
+        aprenderPerfilCompra(nomeFinal, item.local, item.qtdOriginal || item.qtd, item.unidadeCompra, conversaoFinal.qtdInterna, item.valor);
         cont += 1;
       });
       if (!save()) return;
@@ -5236,24 +5489,64 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   window.limparTodoLoteIA = limparTodoLoteIA;
   window.confirmarImportacaoIA = confirmarImportacaoIA;
 
+  function garantirCampoUnidadeCompraManual() {
+    if (document.getElementById('compraUnidade')) return;
+    const qtdEl = document.getElementById('compraQtd');
+    if (!qtdEl || !qtdEl.parentElement) return;
+    const label = qtdEl.parentElement.querySelector('label');
+    if (label) label.textContent = 'Qtd comprada';
+    const wrap = document.createElement('div');
+    wrap.style.marginTop = '8px';
+    wrap.innerHTML = '<label>Unidade da compra</label>' +
+      '<select id="compraUnidade">' +
+      '<option value="">Automático (padrão antigo do app)</option>' +
+      '<option value="pct">pct / pacote</option><option value="cx">cx / caixa</option>' +
+      '<option value="cartela">cartela / bandeja</option><option value="pote">pote</option>' +
+      '<option value="lata">lata</option><option value="garrafa">garrafa</option>' +
+      '<option value="fatias">fatias (cheddar a granel)</option>' +
+      '<option value="kg">kg</option><option value="g">g</option>' +
+      '<option value="un">unidade</option><option value="l">litro</option><option value="ml">ml</option>' +
+      '</select>' +
+      '<div class="sub-txt" style="margin-top:4px;">Ex.: bacon 1 pct = 2kg; cheddar 9 fatias; milho 6 latas; caixa TH-02 1 pct = 100 un. O app converte para o estoque.</div>';
+    qtdEl.parentElement.appendChild(wrap);
+  }
   function salvarCompraManual() {
+    garantirCampoUnidadeCompraManual();
     const prod = texto(document.getElementById('compraProduto').value);
     const valor = parseNumeroBR(document.getElementById('compraValor').value);
-    const qtd = parseNumeroBR(document.getElementById('compraQtd').value);
+    const qtdOriginal = parseNumeroBR(document.getElementById('compraQtd').value);
+    const unidadeCompra = texto((document.getElementById('compraUnidade') || {}).value || '');
     const local = texto(document.getElementById('compraLocal').value) || 'Manual';
     const categoria = document.getElementById('compraCategoria').value || 'Outros';
     const data = dataISOValida(document.getElementById('compraData').value) || dataTrabalho();
     if (!prod) return alert('Preencha o produto.');
     if (!(valor > 0)) return alert('Preencha um valor maior que zero (ex.: 25,90).');
-    if (!(qtd > 0)) return alert('Preencha uma quantidade maior que zero.');
+    if (!(qtdOriginal > 0)) return alert('Preencha uma quantidade maior que zero.');
+    if (ehItemLimpeza(prod)) {
+      if (!confirm('Isso parece item de limpeza.\n\nLançar como DESPESA da loja, sem entrar no estoque de insumos?')) return;
+      state.despesasLoja.push({
+        id: gerarId(), categoria: 'Outros', descricao: prod, valor, data, pago: true, dataPagamento: data
+      });
+      if (!save()) return;
+      document.getElementById('compraProduto').value = '';
+      document.getElementById('compraValor').value = '';
+      document.getElementById('compraQtd').value = '1';
+      return alert('Despesa de limpeza salva!');
+    }
     const nomeOficial = resolverInsumo(prod, categoria);
-    state.notas.push({ id: gerarId(), data, local, categoria, produto: nomeOficial, valor, qtd });
+    const conversao = normalizarQuantidadeCompra(nomeOficial, qtdOriginal, unidadeCompra);
+    state.notas.push({
+      id: gerarId(), data, local, categoria, produto: nomeOficial, valor, qtd: conversao.qtdInterna,
+      qtdCompraOriginal: qtdOriginal, unidadeCompra: conversao.unidade
+    });
+    aprenderPerfilCompra(nomeOficial, local, qtdOriginal, unidadeCompra, conversao.qtdInterna, valor);
     if (!save()) return;
     document.getElementById('compraProduto').value = '';
     document.getElementById('compraValor').value = '';
     document.getElementById('compraQtd').value = '1';
-    alert('Compra salva!');
+    alert('Compra salva!\n' + conversao.descricao);
   }
+  garantirCampoUnidadeCompraManual();
   window.salvarCompraManual = salvarCompraManual;
 
   // ---------- Vendas e pendências ----------
@@ -5873,6 +6166,15 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (check[chaveOrigem] && !check[chaveDestino]) check[chaveDestino] = true;
     if (chaveOrigem !== chaveDestino) delete check[chaveOrigem];
     salvarCheckLista(check);
+    garantirEstruturas();
+    ['fornecedores', 'embalagens', 'precos'].forEach(campo => {
+      const mapaPerfil = state.perfilCompras[campo] || {};
+      if (mapaPerfil[chaveOrigem] !== undefined && mapaPerfil[chaveDestino] === undefined) {
+        mapaPerfil[chaveDestino] = mapaPerfil[chaveOrigem];
+      }
+      if (chaveOrigem !== chaveDestino) delete mapaPerfil[chaveOrigem];
+      state.perfilCompras[campo] = mapaPerfil;
+    });
     return destino;
   }
 
@@ -5944,6 +6246,10 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (!insumo) return;
     if (!confirm('Apagar "' + insumo.nome + '" do catálogo e do estoque?\n\nO histórico de compras e as fichas antigas NÃO serão apagados. Se lançar esse insumo de novo, ele volta a aparecer.')) return;
     delete state.catalogo[chave];
+    garantirEstruturas();
+    delete state.perfilCompras.fornecedores[chave];
+    delete state.perfilCompras.embalagens[chave];
+    delete state.perfilCompras.precos[chave];
     Object.keys(state.estoqueMin || {}).forEach(k => { if (resolverChaveCatalogo(k) === chave || norm(k) === chave) delete state.estoqueMin[k]; });
     Object.keys(state.estoqueAjuste || {}).forEach(k => { if (resolverChaveCatalogo(k) === chave || norm(k) === chave) delete state.estoqueAjuste[k]; });
     if (!state.estoqueOcultos.includes(chave)) state.estoqueOcultos.push(chave);
@@ -5968,22 +6274,30 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   window.copiarListaInsumos = copiarListaInsumos;
 
   // ---------- Estoque, lista de compras e valores estimados ----------
-  const sugerirCompraOriginal = window.sugerirCompraInteligente;
+  function quantidadeEmbalagensCompra(nome, falta) {
+    const f = numeroFinito(falta, 0);
+    if (!(f > 0)) return 0;
+    const perfil = perfilCompraInsumo(nome);
+    const qtdConsumo = numeroFinito(perfil.embalagem.qtdConsumo, 0);
+    if (!(qtdConsumo > 0)) return Math.ceil(f);
+    return Math.max(1, Math.ceil((f - 0.000001) / qtdConsumo));
+  }
   function sugerirCompraInteligente(nome, falta) {
-    const n = norm(nome);
     const f = numeroFinito(falta, 0);
     if (!(f > 0)) return '';
-    // Falta está em peso pronto; a compra é em peso cru.
-    if (n.includes('bacon')) {
-      const kgCru = f / (regraRendimentoPara(resolverChaveCatalogo(nome)) || 0.75);
-      return kgCru.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg';
+    const perfil = perfilCompraInsumo(nome);
+    const embalagem = perfil.embalagem;
+    if (embalagem.modo === 'peso') {
+      const kg = Math.max(0.05, Math.ceil(f / 0.05) * 0.05);
+      return kg.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg';
     }
-    if (n.includes('batata frita') && !n.includes('palha')) {
-      const kgCru = f / (regraRendimentoPara(resolverChaveCatalogo(nome)) || 0.80);
-      return Math.ceil(kgCru / 0.4) + ' pct (400g)';
+    if (embalagem.modo === 'granel') {
+      const fatias = Math.ceil(f);
+      if (fatias > 24) return Math.ceil(fatias / 16) + ' pct (16 fatias)';
+      return fatias + (fatias === 1 ? ' fatia a granel' : ' fatias a granel');
     }
-    if (typeof sugerirCompraOriginal === 'function') return sugerirCompraOriginal(nome, falta);
-    return Math.ceil(f) + ' un';
+    const pacotes = quantidadeEmbalagensCompra(nome, f);
+    return pacotes + ' ' + embalagem.rotulo;
   }
   function calcularEmbalagemCompra(nome, falta) {
     return sugerirCompraInteligente(nome, falta);
@@ -6011,11 +6325,20 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   function estimarCustoItem(nomeInsumo, falta) {
     const f = numeroFinito(falta, 0);
     if (!(f > 0)) return 0;
-    const custoUn = obterCustoUnitario(nomeInsumo);
-    if (!(custoUn > 0)) return 0;
-    const pacote = tamanhoEmbalagemConsumo(nomeInsumo, f);
-    const quantidadeComprada = pacote > 0 ? Math.ceil(f / pacote) * pacote : f;
-    return quantidadeComprada * custoUn;
+    const perfil = perfilCompraInsumo(nomeInsumo);
+    if (perfil.embalagem.modo === 'peso') {
+      const custoUn = obterCustoUnitario(nomeInsumo);
+      if (!(custoUn > 0)) return 0;
+      return Math.max(0.05, Math.ceil(f / 0.05) * 0.05) * custoUn;
+    }
+    if (perfil.embalagem.modo === 'granel' && Math.ceil(f) > 24) {
+      const custoUn = obterCustoUnitario(nomeInsumo);
+      const precoPacote = custoUn > 0 ? custoUn * 16 : precoEmbalagemCompra(nomeInsumo) * 16;
+      return precoPacote > 0 ? Math.ceil(Math.ceil(f) / 16) * precoPacote : 0;
+    }
+    const preco = precoEmbalagemCompra(nomeInsumo);
+    if (!(preco > 0)) return 0;
+    return quantidadeEmbalagensCompra(nomeInsumo, f) * preco;
   }
   function estimarCustoTotal() {
     const est = analisarEstoqueInteligente().filter(e => e.faltaComprar > 0);
@@ -6027,6 +6350,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     });
     return { total, quantidade: est.length, comPreco, semPreco };
   }
+  window.quantidadeEmbalagensCompra = quantidadeEmbalagensCompra;
   window.sugerirCompraInteligente = sugerirCompraInteligente;
   window.calcularEmbalagemCompra = calcularEmbalagemCompra;
   window.estimarCustoItem = estimarCustoItem;
@@ -6073,6 +6397,11 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       '<option value="7"' + (alvoCobertura === 7 ? ' selected' : '') + '>7 dias de venda</option>' +
       '<option value="14"' + (alvoCobertura === 14 ? ' selected' : '') + '>14 dias de venda</option></select>' +
       '<button type="button" id="btnContagemEstoque" class="btn" style="margin:10px 0 0;">🧮 Contagem rápida / inventário</button>' +
+      '<div style="margin-top:12px; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:10px;">' +
+      '<div style="font-weight:700; color:var(--gold-light); font-size:0.82rem;">🛒 Meu jeito de comprar</div>' +
+      '<div class="sub-txt" style="line-height:1.4; margin-top:4px;">Casa do Fast Food: bacon, pães, hambúrguer, frango, batata frita e caixa TH-02. ' +
+      'Supermercados BH: ovo, nuggets, milho, ervilha, sachês e cheddar a granel. A lista já sai separada por fornecedor e na embalagem real; ao lançar uma compra, o app aprende fornecedor, embalagem e preço.</div>' +
+      '<button type="button" id="btnPerfilCompras" class="btn btn-s" style="margin:8px 0 0;">⚙️ Ajustar fornecedor / embalagem</button></div>' +
       ((vencidos.length || vencendo.length)
         ? '<p class="sub-txt" style="margin-top:10px;">' +
           (vencidos.length ? '<span style="color:var(--red); font-weight:700;">🔴 ' + vencidos.length + ' vencido(s)</span> ' : '') +
@@ -6114,7 +6443,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       html += '<div class="list-item" style="flex-direction:column; align-items:stretch;">' +
         '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;"><div><strong>' + escaparHTML(e.nome) + '</strong><br>' +
         (e.faltaComprar > 0
-          ? '<span style="color:var(--gold-light); font-size:0.75rem; font-weight:700;">Comprar: ' + escaparHTML(comprar) + '</span>'
+          ? '<span style="color:var(--gold-light); font-size:0.75rem; font-weight:700;">Comprar: ' + escaparHTML(comprar) + ' • ' + escaparHTML(perfilCompraInsumo(e.nome).fornecedor) + '</span>'
           : '<span style="color:var(--green); font-size:0.75rem;">OK</span>') +
         (e.consumoDia > 0
           ? '<div class="sub-txt" style="margin-top:3px;">Uso médio: ' + escaparHTML(formatarQtdEstoque(e.consumoDia)) + '/dia de venda • dura ' +
@@ -6177,6 +6506,8 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (selectCobertura) selectCobertura.addEventListener('change', () => definirDiasCoberturaEstoque(selectCobertura.value));
     const btnContagem = document.getElementById('btnContagemEstoque');
     if (btnContagem) btnContagem.addEventListener('click', abrirContagemEstoque);
+    const btnPerfil = document.getElementById('btnPerfilCompras');
+    if (btnPerfil) btnPerfil.addEventListener('click', abrirPerfilCompras);
     box.querySelectorAll('[data-estoque-validade]').forEach(input => {
       input.addEventListener('change', () => definirValidadeEstoque(input.getAttribute('data-estoque-validade'), input.value));
     });
@@ -6233,6 +6564,10 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     const check = lerCheckLista();
     delete check[ck];
     salvarCheckLista(check);
+    garantirEstruturas();
+    delete state.perfilCompras.fornecedores[ck];
+    delete state.perfilCompras.embalagens[ck];
+    delete state.perfilCompras.precos[ck];
     if (!save()) return;
     renderEstoque();
     alert('🗑️ "' + item.nome + '" removido do estoque. Use "Mostrar itens ocultos" para trazer de volta.');
@@ -6346,6 +6681,109 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
   window.renderListaMesclar = renderListaMesclar;
   window.executarMesclarEstoque = executarMesclarEstoque;
 
+
+  // Ajuste manual do perfil de compras (fornecedor, embalagem e preço).
+  function garantirModalPerfilCompras() {
+    if (document.getElementById('modalPerfilCompras')) return;
+    const modal = document.createElement('div');
+    modal.id = 'modalPerfilCompras';
+    modal.className = 'modal-overlay';
+    modal.style.zIndex = '2800';
+    modal.innerHTML =
+      '<div class="modal-box">' +
+      '<div class="modal-header"><span class="modal-title">🛒 Meu jeito de comprar</span>' +
+      '<button type="button" class="btn-d" id="btnFecharPerfilCompras" aria-label="Fechar" style="padding:4px 10px;">✕</button></div>' +
+      '<div class="modal-content">' +
+      '<p class="sub-txt" style="line-height:1.4; margin-bottom:10px;">Escolha um insumo e diga onde você compra, qual é a embalagem real e quanto ela rende no estoque. ' +
+      'Ex.: caixa TH-02 rende 100; bacon pct de 2kg rende 1,5kg pronto; milho lata rende 0,17kg; cheddar a granel rende 1 fatia.</p>' +
+      '<label>Insumo</label><select id="perfilCompraInsumo"></select>' +
+      '<label>Fornecedor</label><input type="text" id="perfilCompraFornecedor" list="perfilCompraFornecedores" placeholder="Ex.: Casa do Fast Food">' +
+      '<datalist id="perfilCompraFornecedores"><option value="Casa do Fast Food"></option><option value="Supermercados BH"></option><option value="A definir"></option></datalist>' +
+      '<label>Embalagem que você compra</label><input type="text" id="perfilCompraRotulo" placeholder="Ex.: pct (100 un)">' +
+      '<div class="row-2"><div><label>Rende no estoque</label><input type="text" inputmode="decimal" id="perfilCompraRendimento"></div>' +
+      '<div><label>Preço da embalagem</label><input type="text" inputmode="decimal" id="perfilCompraPreco" placeholder="Opcional"></div></div>' +
+      '<label>Como comprar</label><select id="perfilCompraModo">' +
+      '<option value="embalagem">Embalagem fechada (pct/cx/cartela/lata)</option>' +
+      '<option value="granel">A granel por fatia/unidade</option>' +
+      '<option value="peso">Por peso (kg)</option></select>' +
+      '<button type="button" id="btnSalvarPerfilCompras" class="btn" style="margin-top:12px;">💾 Salvar meu jeito de comprar</button>' +
+      '<button type="button" id="btnResetPerfilCompras" class="btn btn-s" style="margin-top:8px;">↩️ Voltar ao padrão deste insumo</button>' +
+      '</div></div>';
+    document.body.appendChild(modal);
+    document.getElementById('btnFecharPerfilCompras').addEventListener('click', () => fecharModal('modalPerfilCompras'));
+    document.getElementById('perfilCompraInsumo').addEventListener('change', preencherPerfilCompras);
+    document.getElementById('btnSalvarPerfilCompras').addEventListener('click', salvarPerfilCompras);
+    document.getElementById('btnResetPerfilCompras').addEventListener('click', resetarPerfilCompras);
+  }
+  function abrirPerfilCompras() {
+    garantirModalPerfilCompras();
+    const select = document.getElementById('perfilCompraInsumo');
+    const itens = analisarEstoqueInteligente();
+    select.innerHTML = itens.map(e =>
+      '<option value="' + escaparHTML(e.chave) + '">' + escaparHTML(e.nome) + '</option>').join('');
+    if (!itens.length) return alert('Nenhum insumo no estoque para ajustar.');
+    preencherPerfilCompras();
+    document.getElementById('modalPerfilCompras').style.display = 'flex';
+  }
+  function preencherPerfilCompras() {
+    const chave = document.getElementById('perfilCompraInsumo').value;
+    const item = analisarEstoqueInteligente().find(e => e.chave === chave);
+    if (!item) return;
+    const perfil = perfilCompraInsumo(item.nome);
+    document.getElementById('perfilCompraFornecedor').value = perfil.fornecedor;
+    document.getElementById('perfilCompraRotulo').value = perfil.embalagem.rotulo;
+    document.getElementById('perfilCompraRendimento').value = String(perfil.embalagem.qtdConsumo).replace('.', ',');
+    const preco = precoEmbalagemCompra(item.nome);
+    document.getElementById('perfilCompraPreco').value = preco > 0 ? String(Number(preco.toFixed(2))).replace('.', ',') : '';
+    document.getElementById('perfilCompraModo').value = perfil.embalagem.modo || 'embalagem';
+  }
+  function salvarPerfilCompras() {
+    const chave = document.getElementById('perfilCompraInsumo').value;
+    const item = analisarEstoqueInteligente().find(e => e.chave === chave);
+    if (!item) return alert('Insumo não encontrado.');
+    const fornecedor = texto(document.getElementById('perfilCompraFornecedor').value);
+    const rotulo = texto(document.getElementById('perfilCompraRotulo').value);
+    const rendimento = parseNumeroBR(document.getElementById('perfilCompraRendimento').value);
+    const precoTxt = texto(document.getElementById('perfilCompraPreco').value);
+    const preco = precoTxt ? parseNumeroBR(precoTxt) : 0;
+    const modo = document.getElementById('perfilCompraModo').value;
+    if (!fornecedor) return alert('Informe o fornecedor (ou "A definir").');
+    if (!rotulo) return alert('Informe a embalagem, ex.: pct (100 un).');
+    if (!(rendimento > 0)) return alert('Informe quanto a embalagem rende no estoque.');
+    if (precoTxt && !(preco > 0)) return alert('Preço da embalagem inválido.');
+    garantirEstruturas();
+    const perfilAtual = perfilCompraInsumo(item.nome);
+    state.perfilCompras.fornecedores[chave] = fornecedor;
+    state.perfilCompras.embalagens[chave] = {
+      qtdConsumo: rendimento,
+      qtdCompraInterna: perfilAtual.embalagem.qtdCompraInterna || rendimento,
+      rotulo,
+      unidadeCompra: perfilAtual.embalagem.unidadeCompra || 'pct',
+      modo: ['embalagem', 'granel', 'peso'].includes(modo) ? modo : 'embalagem'
+    };
+    if (preco > 0) state.perfilCompras.precos[chave] = { valor: preco, data: HOJE, rotulo };
+    else delete state.perfilCompras.precos[chave];
+    if (!save()) return;
+    fecharModal('modalPerfilCompras');
+    renderEstoque();
+    alert('✅ Perfil de compra salvo para "' + item.nome + '".');
+  }
+  function resetarPerfilCompras() {
+    const chave = document.getElementById('perfilCompraInsumo').value;
+    if (!chave) return;
+    if (!confirm('Voltar este insumo ao padrão de fornecedor/embalagem do app?')) return;
+    garantirEstruturas();
+    delete state.perfilCompras.fornecedores[chave];
+    delete state.perfilCompras.embalagens[chave];
+    delete state.perfilCompras.precos[chave];
+    if (!save()) return;
+    preencherPerfilCompras();
+    renderEstoque();
+  }
+  window.abrirPerfilCompras = abrirPerfilCompras;
+  window.salvarPerfilCompras = salvarPerfilCompras;
+  window.resetarPerfilCompras = resetarPerfilCompras;
+
   // Lista inteligente com checklist + estimativa (sem perder nenhuma das duas funções).
   const ordemCategoriasLista = ['BEBIDAS', 'CARNES, FRIOS & CONGELADOS', 'PÃES, HORTIFRUTI & OVOS', 'MERCEARIA & MOLHOS', 'EMBALAGENS', 'OUTROS'];
   const iconesCategoriasLista = {
@@ -6363,14 +6801,41 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
         const motivo = e.faltaCobertura > e.falta && alvo > 0
           ? 'para cobrir ' + alvo + ' dias (dura ' + String(Number((e.diasCobertura || 0).toFixed(1))).replace('.', ',') + ' dia(s))'
           : 'abaixo do estoque mínimo';
+        const perfil = perfilCompraInsumo(e.nome);
         mapa[categoria].push({
-          chave: e.chave, nome: e.nome,
+          chave: e.chave, nome: e.nome, categoria,
+          fornecedor: perfil.fornecedor, embalagem: perfil.embalagem.rotulo,
           qtdTxt: sugerirCompraInteligente(e.nome, e.faltaComprar),
-          falta: e.faltaComprar, custo: estimarCustoItem(e.nome, e.faltaComprar), motivo
+          falta: e.faltaComprar, saldo: e.saldo, minimo: e.min, urgencia: e.urgencia,
+          custo: estimarCustoItem(e.nome, e.faltaComprar), motivo
         });
       });
-    Object.keys(mapa).forEach(cat => mapa[cat].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')));
+    Object.keys(mapa).forEach(cat => mapa[cat].sort((a, b) =>
+      a.urgencia - b.urgencia || a.nome.localeCompare(b.nome, 'pt-BR')));
     return mapa;
+  }
+  function ordemFornecedorLista(fornecedor) {
+    if (fornecedor === 'Casa do Fast Food') return 0;
+    if (fornecedor === 'Supermercados BH') return 1;
+    if (fornecedor === 'A definir') return 99;
+    return 50;
+  }
+  function gerarItensListaPorFornecedor() {
+    const mapaCategorias = gerarItensListaInteligente();
+    const itens = Object.values(mapaCategorias).flat();
+    const mapa = {};
+    itens.forEach(item => {
+      if (!mapa[item.fornecedor]) mapa[item.fornecedor] = [];
+      mapa[item.fornecedor].push(item);
+    });
+    Object.keys(mapa).forEach(fornecedor => mapa[fornecedor].sort((a, b) =>
+      (ordemCategoriasLista.indexOf(a.categoria) - ordemCategoriasLista.indexOf(b.categoria)) ||
+      a.urgencia - b.urgencia || a.nome.localeCompare(b.nome, 'pt-BR')));
+    return {
+      mapa,
+      fornecedores: Object.keys(mapa).sort((a, b) =>
+        ordemFornecedorLista(a) - ordemFornecedorLista(b) || a.localeCompare(b, 'pt-BR'))
+    };
   }
   function podarCheckLista(mapa) {
     const check = lerCheckLista();
@@ -6384,17 +6849,23 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     return check;
   }
   function gerarTextoListaWhats(incluirComprados) {
-    const mapa = gerarItensListaInteligente();
-    const check = podarCheckLista(mapa);
+    const mapaCategorias = gerarItensListaInteligente();
+    const check = podarCheckLista(mapaCategorias);
+    const agrupado = gerarItensListaPorFornecedor();
     const linhas = ['🛒 *LISTA DE COMPRAS — BICAS LANCHES*', '📅 ' + formatarDataBR(HOJE), ''];
     let totalItens = 0, totalEstimado = 0;
     const semPreco = [];
-    ordemCategoriasLista.forEach(cat => {
-      if (!mapa[cat]) return;
-      const itens = mapa[cat].filter(item => incluirComprados || !check[item.chave]);
-      if (!itens.length) return;
-      linhas.push((iconesCategoriasLista[cat] || '📌') + ' *' + cat + '*');
-      itens.forEach(item => {
+    agrupado.fornecedores.forEach(fornecedor => {
+      const itensFornecedor = agrupado.mapa[fornecedor].filter(item => incluirComprados || !check[item.chave]);
+      if (!itensFornecedor.length) return;
+      const subtotal = itensFornecedor.reduce((acc, item) => acc + item.custo, 0);
+      linhas.push('🏪 *' + fornecedor.toUpperCase() + '*' + (subtotal > 0 ? ' — _' + fmt(subtotal) + '_' : ''));
+      let categoriaAtual = '';
+      itensFornecedor.forEach(item => {
+        if (item.categoria !== categoriaAtual) {
+          categoriaAtual = item.categoria;
+          linhas.push((iconesCategoriasLista[categoriaAtual] || '📌') + ' *' + categoriaAtual + '*');
+        }
         linhas.push('□ ' + item.qtdTxt + ' — ' + item.nome + (item.custo > 0 ? ' — _' + fmt(item.custo) + '_' : '') + (item.motivo ? ' (' + item.motivo + ')' : ''));
         totalItens += 1;
         totalEstimado += item.custo;
@@ -6418,6 +6889,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     if (!box) return;
     const mapa = gerarItensListaInteligente();
     const check = podarCheckLista(mapa);
+    const agrupado = gerarItensListaPorFornecedor();
     let total = 0, marcados = 0, totalRestante = 0, totalGeral = 0;
     ordemCategoriasLista.forEach(cat => {
       (mapa[cat] || []).forEach(item => {
@@ -6435,11 +6907,20 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       '<span>🛒 ' + total + ' item(ns) • ✅ ' + marcados + ' marcado(s)</span>' +
       '<span style="color:var(--gold-light); font-weight:700;">Restante: ' + fmt(totalRestante) + '</span></div>' +
       '<div class="sub-txt" style="margin-bottom:4px;">Total estimado da lista: ' + fmt(totalGeral) + '. Itens marcados não entram ao copiar/enviar.</div>';
-    ordemCategoriasLista.forEach(cat => {
-      if (!mapa[cat]) return;
-      html += '<div style="margin-top:14px; margin-bottom:6px; font-size:0.82rem; font-weight:700; color:var(--gold-light);">' +
-        (iconesCategoriasLista[cat] || '📌') + ' ' + escaparHTML(cat) + '</div>';
-      mapa[cat].forEach(item => {
+    agrupado.fornecedores.forEach(fornecedor => {
+      const itensFornecedor = agrupado.mapa[fornecedor];
+      const subtotal = itensFornecedor.reduce((acc, item) => acc + item.custo, 0);
+      const restanteFornecedor = itensFornecedor.filter(item => !check[item.chave]).reduce((acc, item) => acc + item.custo, 0);
+      html += '<div style="margin-top:16px; margin-bottom:6px; padding:8px 10px; background:var(--gold-dim); border:1px solid var(--gold); border-radius:10px; display:flex; justify-content:space-between; gap:8px;">' +
+        '<strong style="color:var(--gold-light); font-size:0.85rem;">🏪 ' + escaparHTML(fornecedor) + '</strong>' +
+        '<span class="sub-txt" style="margin:0;">' + itensFornecedor.length + ' item(ns) • restante ' + fmt(restanteFornecedor) + ' / ' + fmt(subtotal) + '</span></div>';
+      let categoriaAtual = '';
+      itensFornecedor.forEach(item => {
+        if (item.categoria !== categoriaAtual) {
+          categoriaAtual = item.categoria;
+          html += '<div style="margin-top:10px; margin-bottom:6px; font-size:0.78rem; font-weight:700; color:var(--gold-light);">' +
+            (iconesCategoriasLista[categoriaAtual] || '📌') + ' ' + escaparHTML(categoriaAtual) + '</div>';
+        }
         const checked = !!check[item.chave];
         html += '<label style="display:flex; align-items:flex-start; gap:8px; padding:8px; background:var(--surface-2); border:1px solid var(--border); border-radius:8px; margin-bottom:6px; cursor:pointer;' + (checked ? ' opacity:0.5;' : '') + '">' +
           '<input type="checkbox" ' + (checked ? 'checked' : '') + ' data-check-lista="' + escaparHTML(item.chave) + '" style="width:18px; height:18px; margin:2px 0 0; accent-color:var(--gold); flex-shrink:0;">' +
@@ -6482,6 +6963,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     abrirListaComprasModal();
   }
   window.gerarItensListaInteligente = gerarItensListaInteligente;
+  window.gerarItensListaPorFornecedor = gerarItensListaPorFornecedor;
   window.gerarTextoListaWhats = gerarTextoListaWhats;
   window.abrirListaComprasModal = abrirListaComprasModal;
   window.renderListaComprasModal = renderListaComprasModal;
@@ -7937,6 +8419,20 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
     const comprasLocal = agruparValores(comprasPeriodo, 'local', 'valor');
     linhas.push(comprasCategoria.length ? comprasCategoria.map(([cat, valor]) => '- Categoria ' + cat + ': ' + fmt(valor)).join('\n') : '- Nenhuma compra no período.');
     if (comprasLocal.length) linhas.push(comprasLocal.map(([local, valor]) => '- Local ' + local + ': ' + fmt(valor)).join('\n'));
+    linhas.push('', '=== JEITO DE COMPRAR / LISTA ATUAL POR FORNECEDOR ===');
+    linhas.push('Padrão conhecido: Casa do Fast Food para bacon, pães, hambúrguer, frango, batata frita e caixa TH-02; Supermercados BH para ovo, nuggets, milho, ervilha, sachês e cheddar a granel. Batata frita/filetada é diferente de batata palha. Cheddar a granel é contado em fatias, não como pacote cheio.');
+    try {
+      const agrupadoDossie = gerarItensListaPorFornecedor();
+      if (!agrupadoDossie.fornecedores.length) linhas.push('- Lista atual: nada para comprar pelo critério selecionado.');
+      agrupadoDossie.fornecedores.forEach(fornecedor => {
+        const itensFornecedor = agrupadoDossie.mapa[fornecedor];
+        const subtotal = itensFornecedor.reduce((acc, item) => acc + item.custo, 0);
+        linhas.push('- ' + fornecedor + ': ' + itensFornecedor.length + ' item(ns), estimado ' + fmt(subtotal) + ' — ' +
+          itensFornecedor.map(item => item.qtdTxt + ' ' + item.nome).join('; '));
+      });
+    } catch (e) {
+      linhas.push('- Lista atual por fornecedor indisponível nesta leitura.');
+    }
     linhas.push('', '=== CARDÁPIO / FICHAS TÉCNICAS ===');
     linhas.push('Formato: lanche | vendidos | preço | custo da ficha | CMV | margem/un | margem total | ingredientes por unidade.');
     fichas.slice(0, 30).forEach(f => {
@@ -8032,7 +8528,7 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
       listaCheck: lerCheckLista(),
       vendasPendentes: window.vendasNaoEncontradas || [],
       fichaPendenteVenda: window.fichaPendenteVenda || null,
-      __bicasProVersao: 61,
+      __bicasProVersao: 62,
       __exportadoEm: new Date().toISOString()
     };
   }
@@ -8079,7 +8575,8 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
         fechamentos: dados.fechamentos || {},
         estoqueValidade: dados.estoqueValidade || {},
         contagensEstoque: dados.contagensEstoque || [],
-        estoqueOcultos: dados.estoqueOcultos || []
+        estoqueOcultos: dados.estoqueOcultos || [],
+        perfilCompras: dados.perfilCompras || {}
       };
     }
     if (!Array.isArray(origem.notas) || !Array.isArray(origem.fichas)) return null;
@@ -8095,7 +8592,9 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
         ...n, id: idUnico(n.id), data: dataISOValida(n.data) || HOJE,
         local: texto(n.local) || 'Manual', categoria: texto(n.categoria) || 'Outros',
         produto: texto(n.produto), valor: Math.max(0, numeroFinito(n.valor, 0)),
-        qtd: Math.max(0, numeroFinito(n.qtd, 0))
+        qtd: Math.max(0, numeroFinito(n.qtd, 0)),
+        qtdCompraOriginal: Math.max(0, numeroFinito(n.qtdCompraOriginal, 0)) || Math.max(0, numeroFinito(n.qtd, 0)),
+        unidadeCompra: texto(n.unidadeCompra)
       })),
       fichas: origem.fichas.filter(f => f && typeof f === 'object' && texto(f.nome)).map(f => {
         const vendas = {};
@@ -8180,7 +8679,8 @@ Responda APENAS neste formato, linha por linha, sem textos extras.`;
         : [],
       estoqueOcultos: Array.isArray(origem.estoqueOcultos)
         ? Array.from(new Set(origem.estoqueOcultos.map(k => norm(k)).filter(Boolean)))
-        : []
+        : [],
+      perfilCompras: sanitizarPerfilCompras(origem.perfilCompras || {})
     };
     Object.keys(novo.catalogo).forEach(k => {
       const item = novo.catalogo[k];
